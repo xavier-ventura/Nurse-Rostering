@@ -28,8 +28,11 @@ The objective is to minimize the total number of deviations from the ideal sched
 ## Optimization Approaches
 
 The project tackles the problem using two distinct methodologies:
-1. **MILP Model (`milp.py`):** A mathematical optimization model built with Google OR-Tools (`pywraplp`). It uses **CBC** as the default solver (selected after benchmarking against **SCIP** and **HiGHS** across all 7 instances).
-2. **Metaheuristic (`metaheuristic.py`):** A heuristic search algorithm designed to respect hard constraints while optimizing soft constraint penalties within the 120-second limit *(update with your specific algorithm, e.g., Genetic Algorithm / Simulated Annealing / Tabu Search)*.
+1. **MILP Model (`scripts/milp.py`):** A mathematical optimization model built with Google OR-Tools (`pywraplp`). It uses **CBC** as the default solver (selected after benchmarking against **SCIP** and **HiGHS**, proving optimality on 5/7 instances in 6–16s with an average objective of 181.3).
+2. **Metaheuristic (`scripts/metaheuristic.py`):** A **Simulated Annealing (SA)** algorithm implemented in pure Python (standard library only), fully encapsulated within the `Metaheuristic` class:
+   - **Initialization:** GRASP-like randomized greedy constructive heuristic prioritizing scarce skills while guaranteeing hard-constraint feasibility.
+   - **Neighborhoods:** Feasibility-preserving `CHANGE` (70%), single-day `SWAP` (15%), and multi-day `BLOCK` (15%, 2–7 days) operators.
+   - **Evaluation & Cooling:** Windowed incremental delta evaluation, auto-calibrated initial temperature ($T_0$ targeting 5% acceptance of worsening moves), and clock-driven geometric cooling ($t_f = 0.001$) to fit any time deadline reliably.
 
 ## Repository Structure
 
@@ -38,11 +41,13 @@ The project tackles the problem using two distinct methodologies:
 ├── data/
 │   └── instances/                    # JSON problem instances (01.json - 07.json)
 ├── scripts/
+│   ├── milp.py                       # MILP class (read_problem_instance, run, get_best_solution)
+│   ├── metaheuristic.py              # Metaheuristic class (Simulated Annealing)
+│   ├── tester.py                     # Tournament execution runner with strict timeout
 │   ├── experiments_milp.py           # Benchmark script comparing CBC, SCIP, and HiGHS
 │   └── experiments_metaheuristic.py  # Hyperparameter tuning and operator experiments
-├── milp.py                           # MILP class (read_problem_instance, run, get_best_solution)
-├── metaheuristic.py                  # Metaheuristic class
-└── tester.py                         # Tournament execution template with time limit
+├── requirements.txt                  # Python dependencies
+└── README.md
 ```
 
 ### Output Format
@@ -51,30 +56,37 @@ The `get_best_solution()` method returns a list of lists of strings representing
 ## Usage
 
 ### 1. Environment Setup
-Requires Python 3.10+. Install the allowed dependencies:
+Requires Python 3.10+. Install the dependencies from `requirements.txt`:
 
 ```bash
-pip install ortools numpy scikit-learn
+pip install -r requirements.txt
 ```
 
-### 2. Running the MILP Benchmark
+### 2. Running a Single Instance (`scripts/tester.py`)
+Run either algorithm under tournament conditions with a strict time limit:
+
+```bash
+# MILP (CBC by default)
+python scripts/tester.py -d 120 -i data/instances/01.json -a milp
+
+# MILP with a specific solver (CBC, SCIP, HIGHS)
+python scripts/tester.py -d 120 -i data/instances/01.json -a milp -s CBC
+
+# Metaheuristic (Simulated Annealing)
+python scripts/tester.py -d 120 -i data/instances/01.json -a metaheuristic
+```
+
+### 3. Running the MILP Benchmark
 Execute the benchmark across all instances in `data/instances/` (120s limit per run, comparing CBC, SCIP, and HiGHS):
 
 ```bash
 python scripts/experiments_milp.py
 ```
 
-You can customize the instances directory, time limit, solvers, and output CSV:
+Custom parameters example:
 
 ```bash
 python scripts/experiments_milp.py --instances-dir ./data/instances --time-limit 120 --solvers CBC SCIP HIGHS --output-csv results_milp.csv
-```
-
-### 3. Running a Single Instance (`tester.py`)
-To test either algorithm under tournament conditions:
-
-```bash
-python tester.py
 ```
 
 ## Technical Constraints & Evaluation
