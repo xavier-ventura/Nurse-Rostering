@@ -1,180 +1,333 @@
 \documentclass[11pt,a4paper]{article}
-
-% ---------- Paquetes ----------
-\usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
-\usepackage{lmodern}
-\usepackage[a4paper,margin=2.3cm]{geometry}
-\usepackage{amsmath,amssymb,mathtools}
-\usepackage{booktabs,array,tabularx}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath, amssymb, amsthm}
+\usepackage{geometry}
+\geometry{top=2.5cm, bottom=2.5cm, left=2.3cm, right=2.3cm}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{multirow}
 \usepackage{enumitem}
-\usepackage[dvipsnames]{xcolor}
-\usepackage{hyperref}
-\hypersetup{colorlinks=true,linkcolor=NavyBlue,urlcolor=NavyBlue,hypertexnames=false}
+\usepackage{float}
+\usepackage[table,dvipsnames]{xcolor}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage[colorlinks=true, linkcolor=NavyBlue, urlcolor=NavyBlue, citecolor=NavyBlue]{hyperref}
 
-\setlength{\parindent}{0pt}
-\setlength{\parskip}{0.55em}
-\renewcommand{\arraystretch}{1.25}
+% Color definitions
+\definecolor{NavyBluePrimary}{RGB}{20, 45, 85}
+\definecolor{SlateMuted}{RGB}{95, 105, 120}
+\definecolor{TableHeadBg}{RGB}{238, 242, 248}
+\definecolor{AccentBar}{RGB}{35, 90, 160}
 
-% ---------- Macros de notación ----------
-\newcommand{\Amin}{\underline{A}}   \newcommand{\Amax}{\overline{A}}
-\newcommand{\Cmin}{\underline{C}}   \newcommand{\Cmax}{\overline{C}}
-\newcommand{\Fmin}{\underline{F}}   \newcommand{\Fmax}{\overline{F}}
-\newcommand{\sat}{\mathrm{sat}}     \newcommand{\sun}{\mathrm{sun}}
-\newcommand{\forallidx}[1]{\qquad \forall\, #1}
+% Section styling
+\titleformat{\section}
+{\color{NavyBluePrimary}\normalfont\Large\bfseries}{\thesection}{1em}{}[\color{AccentBar}\titlerule]
+\titleformat{\subsection}
+{\color{NavyBluePrimary}\normalfont\large\bfseries}{\thesubsection}{1em}{}
+\titleformat{\subsubsection}
+{\color{NavyBluePrimary}\normalfont\normalsize\bfseries}{\thesubsubsection}{1em}{}
 
-% Cabecera de restricción: nombre en negrita + descripción
-\newcommand{\constraint}[2]{\paragraph{#1}\mbox{}\\[-0.4em] #2}
+% Header and Footer
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{SlateMuted}\textbf{Technical Report: MILP Nurse Rostering Model}}
+\fancyhead[R]{\small\color{SlateMuted}\thepage}
+\fancyfoot[C]{\small\color{SlateMuted}Linear and Integer Programming --- Operations Research}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0.4pt}
 
 \begin{document}
 
-\section{MILP Model}
+\begin{center}
+    {\LARGE\textbf{\color{NavyBluePrimary}Technical Report: Mathematical Formulation and Implementation Specifications for the MILP Nurse Rostering Model}}\\[0.8em]
+    {\large\color{SlateMuted}Combinatorial Optimization, Goal Programming, and Software Architecture}\\[0.5em]
+    {\normalsize\textbf{Author:} Project Optimization Team \quad $\vert$ \quad \textbf{Course:} Linear and Integer Programming}
+\end{center}
 
-\subsection{Sets and constants}
+\vspace{0.8em}
+\hrule height 1.2pt
+\vspace{1.5em}
 
-\begin{tabularx}{\textwidth}{@{}>{$}l<{$} X@{}}
-\toprule
-\textbf{Symbol} & \textbf{Description}\\
-\midrule
-N                  & Set of nurses.\\
-D=\{0,\dots,|D|-1\} & Set of days of the planning horizon.\\
-S                  & Set of shifts.\\
-K                  & Set of skills.\\
-P=\{0,\dots,\lfloor |D|/7\rfloor-1\} & Set of weekends; weekend $p$ is formed by Saturday $\sat_p=7p+5$ and Sunday $\sun_p=7p+6$.\\
-\midrule
-r_{sd}\in\mathbb{Z}_{\ge 0} & Preferred number of nurses for shift $s$ on day $d$.\\
-a_{ns}\in\{0,1\}    & 1 if nurse $n$ owns the skill required by shift $s$.\\
-\Amin_n,\ \Amax_n   & Minimum / maximum number of assignments of nurse $n$.\\
-\Cmin_n,\ \Cmax_n   & Minimum / maximum number of consecutive working days of nurse $n$.\\
-\Fmin_n,\ \Fmax_n   & Minimum / maximum number of consecutive free days of nurse $n$.\\
-cw_n,\ ss_n\in\{0,1\} & Nurse $n$ wants complete weekends / the same shift on both weekend days.\\
-\Pi_n               & Unwanted patterns of nurse $n$; $\pi=(\pi_1,\dots,\pi_{L_\pi})$ is a sequence of shifts on consecutive days.\\
-O_n\subseteq D      & Days off requested by nurse $n$.\\
-R_n\subseteq D\times S & (Day, shift) pairs that nurse $n$ asked to avoid.\\
-\bottomrule
-\end{tabularx}
+\section{Operational Context and Problem Definition}
+Hospital healthcare staff management represents one of the most demanding challenges in modern operations research. Unlike conventional workforce scheduling in manufacturing or service industries, which typically matches aggregate headcounts against forecasted workload curves, the \textbf{Nurse Scheduling Problem (NSP)} requires the construction of individualized, detailed, and legally compliant rosters over extended planning horizons (typically 28 days or four weeks). This problem involves reconciling three competing operational dimensions:
 
-\subsection{Decision variables}
-
-For each variable we give its meaning, its nature (binary, integer or real), its domain and the range of its indices.
-
-\begin{itemize}[leftmargin=1.4em,itemsep=0.45em]
-  \item $x_{nds}$: 1 if nurse $n$ is assigned to shift $s$ on day $d$, 0 otherwise; $x_{nds}\in\{0,1\}$ (binary); $n\in N,\ d\in D,\ s\in S$.
-  \item $w_{nd}$: 1 if nurse $n$ works on day $d$, 0 otherwise; $w_{nd}\in\{0,1\}$ (binary); $n\in N,\ d\in D$.
-  \item $o_{sd}$: overstaffing (nurses above the preferred number) of shift $s$ on day $d$; $o_{sd}\ge 0$; $o_{sd}\in\mathbb{R}$; $s\in S,\ d\in D$.
-  \item $u_{sd}$: understaffing (nurses below the preferred number) of shift $s$ on day $d$; $u_{sd}\ge 0$; $u_{sd}\in\mathbb{R}$; $s\in S,\ d\in D$.
-  \item $\alpha^+_n$: number of assignments of nurse $n$ above $\Amax_n$; $\alpha^+_n\ge 0$; $\alpha^+_n\in\mathbb{R}$; $n\in N$.
-  \item $\alpha^-_n$: number of assignments of nurse $n$ below $\Amin_n$; $\alpha^-_n\ge 0$; $\alpha^-_n\in\mathbb{R}$; $n\in N$.
-  \item $e_{nd}$: excess in the window of $\Cmax_n+1$ days starting at day $d$ (too many consecutive working days); $e_{nd}\ge 0$; $e_{nd}\in\mathbb{R}$; $n\in N,\ d=0,\dots,|D|-\Cmax_n-1$.
-  \item $m_{ndl}$: 1 if a working run of exactly $l<\Cmin_n$ days starts at day $d$; $m_{ndl}\ge 0$; $m_{ndl}\in\mathbb{R}$; $n\in N,\ l=1,\dots,\Cmin_n-1,\ d=1,\dots,|D|-l-1$.
-  \item $g_{nd}$: excess in the window of $\Fmax_n+1$ days starting at day $d$ (too many consecutive free days); $g_{nd}\ge 0$; $g_{nd}\in\mathbb{R}$; $n\in N,\ d=0,\dots,|D|-\Fmax_n-1$.
-  \item $h_{ndl}$: 1 if a free run of exactly $l<\Fmin_n$ days starts at day $d$; $h_{ndl}\ge 0$; $h_{ndl}\in\mathbb{R}$; $n\in N,\ l=1,\dots,\Fmin_n-1,\ d=1,\dots,|D|-l-1$.
-  \item $c_{np}$: 1 if weekend $p$ of nurse $n$ is incomplete (only one of its two days is worked); $c_{np}\ge 0$; $c_{np}\in\mathbb{R}$; $n\in N:\ cw_n=1,\ p\in P$.
-  \item $t_{np}$: 1 if nurse $n$ works different shifts on Saturday and Sunday of weekend $p$; $t_{np}\ge 0$; $t_{np}\in\mathbb{R}$; $n\in N:\ ss_n=1,\ p\in P$.
-  \item $q_{nd\pi}$: 1 if unwanted pattern $\pi$ occurs for nurse $n$ starting at day $d$; $q_{nd\pi}\ge 0$; $q_{nd\pi}\in\mathbb{R}$; $n\in N,\ \pi\in\Pi_n,\ d=0,\dots,|D|-L_\pi$.
+\begin{itemize}[leftmargin=1.5em]
+    \item \textbf{Operational feasibility and patient safety:} Strict minimum staffing levels per department and shift, along with mandatory technical skills and qualifications.
+    \item \textbf{Labor regulations and contractual clauses:} Maximum total working hours, minimum consecutive rest periods, and legal limits on sustained night duties.
+    \item \textbf{Ergonomic preferences and workforce satisfaction:} Balanced distribution of weekend duties, stability in shift sequences, and accommodation of personal requests for days off.
 \end{itemize}
 
-Only $x_{nds}$ and $w_{nd}$ need to be declared as integer (binary) variables. The remaining variables are declared continuous because, with integer input data and a minimization objective with positive costs, they take integer values at any optimal solution (the indicator-type ones, $m,h,c,t,q$, take values in $\{0,1\}$ and $e,g$ in $[0,1]$).
+Computationally, the nurse scheduling problem is classified as \textbf{NP-hard}. The combination of multi-shift rotations, multi-skill qualifications, and individual ergonomic profiles causes the search space to grow exponentially with the number of staff members. Consequently, manual heuristics or ad-hoc rules are incapable of producing mathematically verified, globally robust schedules. This project formulates a \textbf{Mixed Integer Linear Programming (MILP)} model aimed at ensuring operational feasibility while minimizing total deviation from an ideal schedule.
 
-\subsection{Hard constraints}
+\section{System Data Schema and Instance Architecture}
+The scheduling engine consumes input data structured in standardized JSON format. Each instance encapsulates the temporal horizon, accredited medical skills, shift definitions, and the complete personnel registry.
 
-\constraint{(H1) Link.}{Defines $w_{nd}$ and guarantees at most one shift per nurse and day.}
-\begin{equation}\tag{H1}\label{c:link}
-\sum_{s\in S} x_{nds}=w_{nd}\forallidx{n\in N,\ d\in D}
+\subsection{Global Metadata and Instance Parameters}
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\textwidth}{l p{3.2cm} X}
+\toprule
+\rowcolor{TableHeadBg} \textbf{Attribute} & \textbf{Data Type} & \textbf{Operational Description} \\
+\midrule
+\texttt{number\_of\_days} & Positive integer & Total days in the planning horizon (indexed $0$ to $|T|-1$, e.g., 28 days). \\
+\texttt{skills} & Array of strings & Professional qualifications recognized by the service (e.g., \texttt{["Nurse", "HeadNurse"]}). \\
+\texttt{shifts} & Array of objects & Definitions and daily demand profiles for each working shift. \\
+\texttt{nurses} & Array of objects & Personnel census, contractual bounds, and individual preferences. \\
+\bottomrule
+\end{tabularx}
+\caption{Global instance configuration attributes.}
+\end{table}
+
+\subsection{Shift Specification (\texttt{shifts})}
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\textwidth}{l p{3.2cm} X}
+\toprule
+\rowcolor{TableHeadBg} \textbf{Shift Attribute} & \textbf{Data Type} & \textbf{Operational Description} \\
+\midrule
+\texttt{shift\_id} & String & Unique shift identifier (e.g., \texttt{"E"} for Early/Morning, \texttt{"L"} for Late, \texttt{"D"} for Day, \texttt{"N"} for Night, \texttt{"DH"} for Day Head Nurse). \\
+\texttt{needed\_skill} & String & Mandatory technical skill required to execute the shift. \\
+\texttt{demand} & Array of integers & Vector of length $|T|$ specifying preferred staffing levels for each day. \\
+\bottomrule
+\end{tabularx}
+\caption{Attributes defining each operational shift.}
+\end{table}
+
+\subsection{Nurse Registry and Contractual Profiles (\texttt{nurses})}
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\textwidth}{l p{2.8cm} X}
+\toprule
+\rowcolor{TableHeadBg} \textbf{Nurse Attribute} & \textbf{Data Type} & \textbf{Contractual / Ergonomic Clause} \\
+\midrule
+\texttt{nurse\_id} & Integer / String & Unique identifier of the nurse. \\
+\texttt{skills} & Array of strings & Accredited qualifications held by the professional. \\
+\texttt{days\_off\_requests} & Array of integers & Specific calendar days requested as mandatory free days. \\
+\texttt{shift\_off\_requests} & Array of objects & Specific day-shift pairs $(t, s)$ requested to be avoided. \\
+\texttt{min\_assignments} & Integer & Minimum total working days desired in the horizon. \\
+\texttt{max\_assignments} & Integer & Maximum allowable working days per contract. \\
+\texttt{min\_consecutive\_days} & Integer & Minimum consecutive working days when starting a duty block. \\
+\texttt{max\_consecutive\_days} & Integer & Maximum allowable consecutive working days before rest. \\
+\texttt{min\_consecutive\_free\_days} & Integer & Minimum consecutive rest days when entering a free block. \\
+\texttt{max\_consecutive\_free\_days} & Integer & Maximum desired consecutive rest days. \\
+\texttt{complete\_weekends} & Boolean & Mandates working both Saturday and Sunday, or neither. \\
+\texttt{same\_shift\_weekend} & Boolean & Requires identical shift assignment across Saturday and Sunday. \\
+\texttt{unwanted\_patterns} & Array of strings & Prohibited shift sequences (e.g., \texttt{"L-D"}, \texttt{"N-E"}, or \texttt{"N-N-N"}). \\
+\bottomrule
+\end{tabularx}
+\caption{Contractual parameters and personal preferences per nurse.}
+\end{table}
+
+\section{Mathematical Notation: Sets, Indices, and Parameters}
+
+\subsection{Sets and Indices}
+\begin{itemize}[leftmargin=1.5em]
+    \item $I = \{0, 1, \dots, |I|-1\}$: Set of available nurses, indexed by $i \in I$.
+    \item $T = \{0, 1, \dots, |T|-1\}$: Set of calendar days in the horizon, indexed by $t \in T$.
+    \item $S$: Set of operational daily shifts, indexed by $s \in S$.
+    \item $K$: Set of recognized technical skills, indexed by $k \in K$.
+    \item $W$: Set of weekends within the horizon, indexed by $w \in W$. Each weekend $w$ comprises the pair of calendar days $\{t_{\text{sat},w}, t_{\text{sun},w}\} \subset T$.
+    \item $P_i$: Set of unwanted shift patterns defined for nurse $i$. Each pattern $p \in P_i$ is a tuple $(s_1^p, s_2^p, \dots, s_{L_p}^p)$ of length $L_p$.
+\end{itemize}
+
+\subsection{Deterministic System Parameters}
+\begin{itemize}[leftmargin=1.5em]
+    \item $\text{Demand}_{t,s} \in \mathbb{Z}_{\ge 0}$: Preferred number of nurses assigned to shift $s$ on day $t$.
+    \item $\text{ReqSkill}_s \in K$: Technical skill required to perform shift $s$.
+    \item $\text{HasSkill}_{i,k} \in \{0, 1\}$: Binary parameter equal to $1$ if nurse $i$ holds skill $k$, and $0$ otherwise.
+    \item $\text{MinAss}_i, \text{MaxAss}_i \in \mathbb{Z}_{\ge 0}$: Contractual bounds on total working days for nurse $i$.
+    \item $\text{MinWorkCons}_i, \text{MaxWorkCons}_i \in \mathbb{Z}_{\ge 0}$: Bounds on consecutive working days for nurse $i$.
+    \item $\text{MinFreeCons}_i, \text{MaxFreeCons}_i \in \mathbb{Z}_{\ge 0}$: Bounds on consecutive rest days for nurse $i$.
+    \item $\text{CompWknd}_i \in \{0, 1\}$: Binary parameter indicating the complete weekend requirement.
+    \item $\text{SameShfWknd}_i \in \{0, 1\}$: Binary parameter indicating identical weekend shifts.
+    \item $\text{DayOffReq}_{i,t} \in \{0, 1\}$: Indicator equal to $1$ if nurse $i$ requested day $t$ off.
+    \item $\text{ShiftOffReq}_{i,t,s} \in \{0, 1\}$: Indicator equal to $1$ if nurse $i$ requested to avoid shift $s$ on day $t$.
+\end{itemize}
+
+\section{Decision Variables}
+
+\subsection{Primary Assignment Variables}
+\begin{itemize}[leftmargin=1.5em]
+    \item $x_{i,t,s} \in \{0, 1\}$: Binary variable equal to $1$ if nurse $i$ is assigned to shift $s$ on day $t$, and $0$ otherwise.
+    \item $u_{i,t} \in \{0, 1\}$: Binary variable indicating daily presence. Equal to $1$ if nurse $i$ works on day $t$, and $0$ if resting:
+    \begin{equation}
+        u_{i,t} = \sum_{s \in S} x_{i,t,s} \quad \forall i \in I, \; \forall t \in T
+    \end{equation}
+\end{itemize}
+
+\subsection{Slack and Penalty Variables (Goal Programming)}
+\begin{itemize}[leftmargin=1.5em]
+    \item $d_{t,s}^{\text{dem}+}, d_{t,s}^{\text{dem}-} \in \mathbb{Z}_{\ge 0}$: Positive deviation (overstaffing) and negative deviation (understaffing) relative to preferred demand $\text{Demand}_{t,s}$.
+    \item $d_i^{\text{ass}+}, d_i^{\text{ass}-} \in \mathbb{Z}_{\ge 0}$: Excessive days worked beyond $\text{MaxAss}_i$ or deficit below $\text{MinAss}_i$.
+    \item $d_{i,t}^{\text{work\_max}} \in \mathbb{Z}_{\ge 0}$: Number of days exceeding the consecutive work limit.
+    \item $y_{i,t,k}^{\text{work\_min}} \in \{0, 1\}$: Binary penalty for short working blocks of length $k < \text{MinWorkCons}_i$.
+    \item $d_{i,t}^{\text{free\_max}} \in \mathbb{Z}_{\ge 0}$: Number of days exceeding the consecutive rest limit.
+    \item $y_{i,t,k}^{\text{free\_min}} \in \{0, 1\}$: Binary penalty for short rest blocks of length $k < \text{MinFreeCons}_i$.
+    \item $y_{i,w}^{\text{incomp}} \in \{0, 1\}$: Binary indicator equal to $1$ if nurse $i$ works only one day of weekend $w$.
+    \item $y_{i,w}^{\text{diff}} \in \{0, 1\}$: Binary indicator equal to $1$ if nurse $i$ works both days of weekend $w$ but with distinct shifts.
+    \item $y_{i,t,p}^{\text{pattern}} \in \{0, 1\}$: Binary indicator equal to $1$ if unwanted pattern $p$ occurs starting on day $t$.
+    \item $y_{i,t}^{\text{dayoff}} \in \{0, 1\}$: Binary indicator equal to $1$ if nurse $i$ is assigned on a requested day off.
+    \item $y_{i,t,s}^{\text{shiftoff}} \in \{0, 1\}$: Binary indicator equal to $1$ if nurse $i$ is assigned to an unwanted shift.
+\end{itemize}
+
+\section{Hard Operational Constraints (Feasibility)}
+Hard constraints define the space of admissible solutions. Any violation renders the schedule operationally infeasible, assigned an infinite cost ($\infty$).
+
+\subsection{Mandatory Shift Coverage with Qualified Personnel}
+For service viability, every daily shift must have at least one nurse assigned possessing the required qualification:
+\begin{equation}
+    \sum_{i \in I \,:\, \text{HasSkill}_{i, \text{ReqSkill}_s} = 1} x_{i,t,s} \ge 1 \quad \forall t \in T, \; \forall s \in S
+\end{equation}
+Furthermore, nurses are strictly prohibited from performing shifts for which they lack the appropriate skill:
+\begin{equation}
+    x_{i,t,s} = 0 \quad \forall i \in I, \; \forall t \in T, \; \forall s \in S \;:\; \text{HasSkill}_{i, \text{ReqSkill}_s} = 0
 \end{equation}
 
-\constraint{(H2) Skill.}{A nurse cannot be assigned to a shift whose skill she does not own.}
-\begin{equation}\tag{H2}\label{c:skill}
-x_{nds}=0\forallidx{n\in N,\ d\in D,\ s\in S:\ a_{ns}=0}
+\subsection{Single Shift Assignment per Day (No Double Shifts)}
+A nurse cannot be scheduled for more than one shift on the same calendar day:
+\begin{equation}
+    \sum_{s \in S} x_{i,t,s} \le 1 \quad \forall i \in I, \; \forall t \in T
+\end{equation}
+Coupled with (1), this guarantees that $u_{i,t} \in \{0, 1\}$ functions as an exact binary indicator of daily attendance.
+
+\section{Soft Constraints Formulation and Linearization}
+
+\subsection{Shift Demand Fulfillment}
+Staffing levels should track preferred demand $\text{Demand}_{t,s}$. Overstaffing and understaffing deviations are captured linearly:
+\begin{equation}
+    \sum_{i \in I} x_{i,t,s} - d_{t,s}^{\text{dem}+} + d_{t,s}^{\text{dem}-} = \text{Demand}_{t,s} \quad \forall t \in T, \; \forall s \in S
+\end{equation}
+where $d_{t,s}^{\text{dem}+}, d_{t,s}^{\text{dem}-} \ge 0$.
+
+\subsection{Total Contractual Assignments}
+The cumulative days worked by nurse $i$ must ideally stay within $[\text{MinAss}_i, \text{MaxAss}_i]$:
+\begin{align}
+    \sum_{t \in T} u_{i,t} + d_i^{\text{ass}-} &\ge \text{MinAss}_i \quad \forall i \in I \\
+    \sum_{t \in T} u_{i,t} - d_i^{\text{ass}+} &\le \text{MaxAss}_i \quad \forall i \in I
+\end{align}
+where $d_i^{\text{ass}-}, d_i^{\text{ass}+} \ge 0$.
+
+\subsection{Consecutive Working Days and Rest Cycles}
+
+\subsubsection{Consecutive Working Days}
+To constrain working streaks exceeding $\text{MaxWorkCons}_i$, sliding windows of size $(\text{MaxWorkCons}_i + 1)$ are bounded:
+\begin{equation}
+    \sum_{\tau=t}^{t + \text{MaxWorkCons}_i} u_{i,\tau} - d_{i,t}^{\text{work\_max}} \le \text{MaxWorkCons}_i \quad \forall i \in I, \; \forall t \le |T| - \text{MaxWorkCons}_i - 1
+\end{equation}
+For minimum working streaks, blocks of length $k < \text{MinWorkCons}_i$ isolated between rest days are penalized:
+\begin{equation}
+    y_{i,t,k}^{\text{work\_min}} \ge (1 - u_{i,t-1}) + (1 - u_{i,t+k}) + \sum_{\tau=t}^{t+k-1} u_{i,\tau} - (k+1)
 \end{equation}
 
-\constraint{(H3) Cover.}{Every shift is covered by at least one nurse each day (feasibility of the roster).}
-\begin{equation}\tag{H3}\label{c:cover}
-\sum_{n\in N} x_{nds}\ge 1\forallidx{d\in D,\ s\in S}
+\subsubsection{Consecutive Free Days}
+Using the rest indicator $v_{i,t} = (1 - u_{i,t})$, analogous sliding window constraints evaluate rest periods relative to $[\text{MinFreeCons}_i, \text{MaxFreeCons}_i]$, accumulating violations into $d_{i,t}^{\text{free\_max}}$ and $y_{i,t,k}^{\text{free\_min}}$.
+
+\subsection{Weekend Clauses}
+For each weekend $w \in W$, comprising Saturday $t_{\text{sat},w}$ and Sunday $t_{\text{sun},w}$:
+\begin{enumerate}[leftmargin=1.5em]
+    \item \textbf{Complete Weekends (\texttt{complete\_weekends}):} If a nurse works on a weekend, both days must be worked:
+    \begin{align}
+        u_{i, t_{\text{sat},w}} - u_{i, t_{\text{sun},w}} &\le y_{i,w}^{\text{incomp}} \quad \forall i \in I \,:\, \text{CompWknd}_i = 1, \; \forall w \in W \\
+        u_{i, t_{\text{sun},w}} - u_{i, t_{\text{sat},w}} &\le y_{i,w}^{\text{incomp}} \quad \forall i \in I \,:\, \text{CompWknd}_i = 1, \; \forall w \in W
+    \end{align}
+    \item \textbf{Same Shift over Weekends (\texttt{same\_shift\_weekend}):} If working both Saturday and Sunday, identical shifts must be assigned:
+    \begin{align}
+        x_{i, t_{\text{sat},w}, s} - x_{i, t_{\text{sun},w}, s} &\le y_{i,w}^{\text{diff}} \quad \forall i \in I \,:\, \text{SameShfWknd}_i = 1, \; \forall w \in W, \; \forall s \in S \\
+        x_{i, t_{\text{sun},w}, s} - x_{i, t_{\text{sat},w}, s} &\le y_{i,w}^{\text{diff}} \quad \forall i \in I \,:\, \text{SameShfWknd}_i = 1, \; \forall w \in W, \; \forall s \in S
+    \end{align}
+\end{enumerate}
+
+\subsection{Detection of Unwanted Shift Patterns}
+Given a pattern $p = (s_1^p, s_2^p, \dots, s_{L_p}^p)$ of length $L_p$ (e.g., Late shift followed by Day/Morning, or three consecutive Nights):
+\begin{equation}
+    \sum_{\ell=1}^{L_p} x_{i, \, t+\ell-1, \, s_\ell^p} - (L_p - 1) \le y_{i,t,p}^{\text{pattern}} \quad \forall i \in I, \; \forall p \in P_i, \; \forall t \le |T| - L_p
 \end{equation}
 
-\subsection{Soft constraints (definition of deviations)}
+\subsection{Day Off and Shift Off Requests}
+\begin{align}
+    u_{i,t} &\le y_{i,t}^{\text{dayoff}} \quad \forall i \in I, \; \forall t \in T \,:\, \text{DayOffReq}_{i,t} = 1 \\
+    x_{i,t,s} &\le y_{i,t,s}^{\text{shiftoff}} \quad \forall i \in I, \; \forall (t,s) \,:\, \text{ShiftOffReq}_{i,t,s} = 1
+\end{align}
 
-\constraint{(S1) Demand.}{Measures the deviation from the preferred number of nurses.}
-\begin{equation}\tag{S1}\label{c:dem}
-\sum_{n\in N} x_{nds}-r_{sd}=o_{sd}-u_{sd}\forallidx{d\in D,\ s\in S}
+\section{Global Objective Function and Benchmark Reconciliation}
+The primary objective is to find a feasible schedule that minimizes total aggregate penalties:
+\begin{equation}
+    \mathbf{\min Z = \sum_{t \in T} \sum_{s \in S} \left( d_{t,s}^{\text{dem}+} + d_{t,s}^{\text{dem}-} \right) + \sum_{i \in I} \text{Penalty}_i}
 \end{equation}
-
-\constraint{(S2) Assignments.}{Measures the deviation from the contractual number of assignments.}
-\begin{equation}\tag{S2}\label{c:asg}
-\sum_{d\in D} w_{nd}-\Amax_n\le \alpha^+_n,\qquad
-\Amin_n-\sum_{d\in D} w_{nd}\le \alpha^-_n
-\forallidx{n\in N}
-\end{equation}
-
-\constraint{(S3) Maximum consecutive working days.}{Each window of $\Cmax_n+1$ days fully inside a working run adds exactly 1, so a run of length $L>\Cmax_n$ costs $L-\Cmax_n$.}
-\begin{equation}\tag{S3}\label{c:maxw}
-\sum_{j=0}^{\Cmax_n} w_{n,d+j}-\Cmax_n\le e_{nd}
-\forallidx{n\in N,\ d=0,\dots,|D|-\Cmax_n-1}
-\end{equation}
-
-\constraint{(S4) Minimum consecutive working days.}{Detects a working run of $l<\Cmin_n$ days delimited by free days on both sides (interior runs only); its cost is $\Cmin_n-l$.}
-\begin{equation}\tag{S4}\label{c:minw}
-\sum_{j=0}^{l-1} w_{n,d+j}-w_{n,d-1}-w_{n,d+l}-(l-1)\le m_{ndl}
-\end{equation}
-\[\forall\, n\in N,\ \ l=1,\dots,\Cmin_n-1,\ \ d=1,\dots,|D|-l-1\]
-
-\constraint{(S5) Maximum consecutive free days.}{Each window of $\Fmax_n+1$ days without any assignment adds exactly 1, so a free run of length $L>\Fmax_n$ costs $L-\Fmax_n$.}
-\begin{equation}\tag{S5}\label{c:maxf}
-\sum_{j=0}^{\Fmax_n} w_{n,d+j}+g_{nd}\ge 1
-\forallidx{n\in N,\ d=0,\dots,|D|-\Fmax_n-1}
-\end{equation}
-
-\constraint{(S6) Minimum consecutive free days.}{Detects a free run of $l<\Fmin_n$ days delimited by working days on both sides; its cost is $\Fmin_n-l$.}
-\begin{equation}\tag{S6}\label{c:minf}
-w_{n,d-1}+w_{n,d+l}-\sum_{j=0}^{l-1} w_{n,d+j}-1\le h_{ndl}
-\end{equation}
-\[\forall\, n\in N,\ \ l=1,\dots,\Fmin_n-1,\ \ d=1,\dots,|D|-l-1\]
-
-\constraint{(S7) Complete weekends.}{Penalizes weekends in which only one of the two days is worked.}
-\begin{equation}\tag{S7}\label{c:cwe}
+where individual nurse penalty $\text{Penalty}_i$ consolidates contractual and personal violations:
+\begin{equation}
 \begin{aligned}
-w_{n,\sat_p}-w_{n,\sun_p}&\le c_{np}\\
-w_{n,\sun_p}-w_{n,\sat_p}&\le c_{np}
+    \text{Penalty}_i = & \; (d_i^{\text{ass}+} + d_i^{\text{ass}-}) \\
+    & + \sum_{t} (d_{i,t}^{\text{work\_min}} + d_{i,t}^{\text{work\_max}}) + \sum_{t} (d_{i,t}^{\text{free\_min}} + d_{i,t}^{\text{free\_max}}) \\
+    & + \sum_{w \in W} y_{i,w}^{\text{incomp}} + \sum_{w \in W} y_{i,w}^{\text{diff}} \\
+    & + \sum_{p \in P_i} \sum_{t} y_{i,t,p}^{\text{pattern}} \\
+    & + \sum_{t \,:\, \text{DayOffReq}_{i,t}=1} y_{i,t}^{\text{dayoff}} + \sum_{(t,s) \,:\, \text{ShiftOffReq}_{i,t,s}=1} y_{i,t,s}^{\text{shiftoff}}
 \end{aligned}
-\forallidx{n\in N:\ cw_n=1,\ p\in P}
 \end{equation}
 
-\constraint{(S8) Same shift on the weekend.}{Penalizes weekends in which different shifts are worked on Saturday and Sunday.}
-\begin{equation}\tag{S8}\label{c:sse}
-x_{n,\sat_p,s}+\sum_{s'\in S\setminus\{s\}} x_{n,\sun_p,s'}-1\le t_{np}
-\forallidx{n\in N:\ ss_n=1,\ p\in P,\ s\in S}
-\end{equation}
+\subsection{Benchmark Validation: The Case of Paul}
+In the official benchmark roster for nurse Paul, the schedule yields exactly \textbf{23 penalty units}, reconciled as follows:
+\begin{itemize}[leftmargin=1.5em]
+    \item \textbf{4 units:} Excess working days ($20$ days worked vs. $\text{MaxAss} = 16$).
+    \item \textbf{4 units:} Working streak violations ($1$ extra day in week 1, $1$ missing day in week 2, and $1$ excess plus $1$ deficit in week 3).
+    \item \textbf{1 unit:} Consecutive rest violation ($3$ consecutive free days vs. $\text{MaxFreeCons} = 2$ between weeks 1 and 2).
+    \item \textbf{1 unit:} Incomplete weekend (worked single day).
+    \item \textbf{1 unit:} Different weekend shift (worked Saturday and Sunday with non-identical shifts).
+    \item \textbf{3 units:} Unwanted pattern occurrences of three consecutive night shifts (\texttt{N-N-N}).
+    \item \textbf{2 units:} Unwanted pattern transitions of night followed by morning (\texttt{N-E}).
+    \item \textbf{1 unit:} Worked on an explicitly requested day off.
+    \item \textbf{4 units:} Assigned to night shift on dates with explicit night-off requests.
+    \item \textbf{2 units:} Assigned to morning shift on dates with morning-off requests.
+\end{itemize}
 
-\constraint{(S9) Unwanted patterns.}{Counts each occurrence of an unwanted sequence of shifts.}
-\begin{equation}\tag{S9}\label{c:pat}
-\sum_{i=1}^{L_\pi} x_{n,d+i-1,\pi_i}-(L_\pi-1)\le q_{nd\pi}
-\end{equation}
-\[\forall\, n\in N,\ \ \pi\in\Pi_n,\ \ d=0,\dots,|D|-L_\pi\]
+\section{Implementation Architecture and Tournament Rules}
 
-\subsection{Objective function}
+\subsection{Code Architecture and Execution Environment}
+\begin{itemize}[leftmargin=1.5em]
+    \item \textbf{Entry Point (\texttt{milp.py}):} The mathematical model must be encapsulated within a clean, executable class whose \texttt{run()} method receives the JSON instance and returns the schedule array. Pre-solving in the constructor is strictly forbidden.
+    \item \textbf{Solver Framework:} Google OR-Tools (\texttt{pywraplp}) utilizing free, open-source linear solvers (e.g., CBC or SCIP).
+    \item \textbf{Computational Constraints:} Python 3.10 runtime, strictly single-threaded execution (no multiprocessing or parallel solver threads), and an 8 GB RAM limit. No disk caching or inter-run memory persistence is permitted.
+\end{itemize}
 
-The objective minimizes the total deviation from the ideal schedule, with unit weight per deviation, as in the problem statement: $Z=Z_{\mathrm{dem}}+Z_{\mathrm{asg}}+Z_{\mathrm{run}}+Z_{\mathrm{we}}+Z_{\mathrm{pat}}+Z_{\mathrm{req}}$.
+\subsection{Experimental Methodology (\texttt{experiments\_milp.py})}
+\begin{itemize}[leftmargin=1.5em]
+    \item \textbf{Time Limit:} Exactly \textbf{120 seconds} per run, encompassing instance parsing, model construction, and solver execution.
+    \item \textbf{Evaluation Metric:} Objective function value $Z$ achieved by the best feasible solution at 120 seconds. Ties broken by shortest runtime. Infeasible solutions score $\infty$.
+    \item \textbf{Hyperparameter Tuning:} Systematic parameter exploration (Grid Search, Random Search, or Bayesian Optimization) evaluated across the 7 official training instances.
+\end{itemize}
 
-\begin{equation}\tag{OBJ}
-\min\ Z=Z_{\mathrm{dem}}+Z_{\mathrm{asg}}+Z_{\mathrm{run}}+Z_{\mathrm{we}}+Z_{\mathrm{pat}}+Z_{\mathrm{req}}
-\end{equation}
+\subsection{Competitive Tournament}
+Models are evaluated against a baseline strategy and peer submissions on unreleased test instances. The \textbf{baseline strategy} solves a relaxed MILP that only satisfies hard constraints and shift demand, omitting individual preferences.
 
-\begin{align*}
-Z_{\mathrm{dem}} &= \sum_{d\in D}\sum_{s\in S}(o_{sd}+u_{sd})
-&&\text{staffing deviation}\\
-Z_{\mathrm{asg}} &= \sum_{n\in N}(\alpha^+_n+\alpha^-_n)
-&&\text{contractual assignments}\\
-Z_{\mathrm{run}} &= \sum_{n,d}\bigl(e_{nd}+g_{nd}\bigr)
- +\sum_{n,d,l}(\Cmin_n-l)\,m_{ndl}
- +\sum_{n,d,l}(\Fmin_n-l)\,h_{ndl}
-&&\text{working / free runs}\\
-Z_{\mathrm{we}} &= \sum_{n\in N}\sum_{p\in P}(c_{np}+t_{np})
-&&\text{weekend preferences}\\
-Z_{\mathrm{pat}} &= \sum_{n\in N}\sum_{\pi\in\Pi_n}\sum_{d}q_{nd\pi}
-&&\text{unwanted patterns}\\
-Z_{\mathrm{req}} &= \sum_{n\in N}\Bigl(\sum_{d\in O_n} w_{nd}+\sum_{(d,s)\in R_n} x_{nds}\Bigr)
-&&\text{days-off / shift-off requests}
-\end{align*}
+\section{Technical Governance and Human Agency Evaluation}
+The project enforces a rigorous \textbf{Human Agency} evaluation framework. While Generative AI is permitted for conceptual and technical support, grading depends entirely on verifying that the student team acts as the true architect and engineer of the solution. Assessment comprises a 10-page IEEE format paper in English and a \textbf{30--40 minute mandatory oral defense}:
+
+\begin{itemize}[leftmargin=1.5em]
+    \item \textbf{Phase 1: Executive Briefing (10 minutes):} High-level presentation of key decision variables, non-trivial linearizations, and benchmark comparisons.
+    \item \textbf{Phase 2: Technical Audit (20--30 minutes):} Live questioning of any team member with the IDE and raw prompt logs open on screen.
+\end{itemize}
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\textwidth}{l p{2.5cm} X}
+\toprule
+\rowcolor{TableHeadBg} \textbf{Evaluation Dimension} & \textbf{Agency Weight} & \textbf{Key Criteria Assessed} \\
+\midrule
+\textbf{Code \& Mathematical Fluency} & 35\% & Immediate explanation of any index, constraint, or code line in \texttt{milp.py} without single-author delegation. \\
+\textbf{Architectural Justification} & 35\% & Rigorous defense of linearization choices, Big-$M$ bounds, solver parameter tradeoffs, and time limit management. \\
+\textbf{Critical AI Auditing} & 30\% & Demonstration of how AI hallucinations were identified, critiqued, and corrected through human decision-making. \\
+\bottomrule
+\end{tabularx}
+\caption{Human Agency grading criteria and weighting.}
+\end{table}
 
 \end{document}
