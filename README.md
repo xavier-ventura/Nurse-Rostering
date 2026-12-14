@@ -47,7 +47,6 @@ The project tackles the problem using two distinct methodologies:
 │   ├── experiments_milp.py           # Benchmark script comparing CBC, SCIP, and HiGHS
 │   └── experiments_metaheuristic.py  # Hyperparameter tuning and operator experiments
 ├── requirements.txt                  # Python dependencies
-└── README.md
 ```
 
 ### Output Format
