@@ -75,6 +75,18 @@ python scripts/tester.py -d 120 -i data/instances/01.json -a milp -s CBC
 python scripts/tester.py -d 120 -i data/instances/01.json -a metaheuristic
 ```
 
+### Example Output
+
+```console
+$ python scripts/tester.py -d 10 -i data/instances/01.json -a metaheuristic
+Algorithm : METAHEURISTIC
+Instance  : data/instances/01.json
+Time      : 9.00s / 10s
+Status    : FINISHED
+Objective : 164
+Solution  : Valid format (49 nurses x 28 days)
+```
+
 ### 3. Running the MILP Benchmark
 Execute the benchmark across all instances in `data/instances/` (120s limit per run, comparing CBC, SCIP, and HiGHS):
 
