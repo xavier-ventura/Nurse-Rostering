@@ -64,6 +64,9 @@ class MILP:
         self._add_soft_constraints(solver, vars_dict, weekends, patterns)
         self._set_objective(solver, vars_dict)
 
+        print(f"Variables: {solver.NumVariables()}")
+        print(f"Restricciones: {solver.NumConstraints()}")
+
         t2 = time.time()
         safety_margin = min(10.0, self.time_deadline * 0.1)
         remaining_ms = int(max(1.0, self.time_deadline - (t2 - t1) - safety_margin) * 1000)

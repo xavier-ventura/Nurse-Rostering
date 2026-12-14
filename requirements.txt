@@ -1,6 +1,9 @@
 ortools
-pandas
 numpy
+scikit-learn
+pandas
 matplotlib
 scipy
 ipykernel
+click
+func-timeout
