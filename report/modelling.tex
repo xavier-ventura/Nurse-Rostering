@@ -1,333 +1,411 @@
-\documentclass[11pt,a4paper]{article}
+\documentclass[conference]{IEEEtran}
 \usepackage[utf8]{inputenc}
 \usepackage[T1]{fontenc}
-\usepackage{amsmath, amssymb, amsthm}
-\usepackage{geometry}
-\geometry{top=2.5cm, bottom=2.5cm, left=2.3cm, right=2.3cm}
-\usepackage{booktabs}
-\usepackage{tabularx}
-\usepackage{multirow}
-\usepackage{enumitem}
-\usepackage{float}
-\usepackage[table,dvipsnames]{xcolor}
-\usepackage{fancyhdr}
-\usepackage{titlesec}
-\usepackage[colorlinks=true, linkcolor=NavyBlue, urlcolor=NavyBlue, citecolor=NavyBlue]{hyperref}
-
-% Color definitions
-\definecolor{NavyBluePrimary}{RGB}{20, 45, 85}
-\definecolor{SlateMuted}{RGB}{95, 105, 120}
-\definecolor{TableHeadBg}{RGB}{238, 242, 248}
-\definecolor{AccentBar}{RGB}{35, 90, 160}
-
-% Section styling
-\titleformat{\section}
-{\color{NavyBluePrimary}\normalfont\Large\bfseries}{\thesection}{1em}{}[\color{AccentBar}\titlerule]
-\titleformat{\subsection}
-{\color{NavyBluePrimary}\normalfont\large\bfseries}{\thesubsection}{1em}{}
-\titleformat{\subsubsection}
-{\color{NavyBluePrimary}\normalfont\normalsize\bfseries}{\thesubsubsection}{1em}{}
-
-% Header and Footer
-\pagestyle{fancy}
-\fancyhf{}
-\fancyhead[L]{\small\color{SlateMuted}\textbf{Technical Report: MILP Nurse Rostering Model}}
-\fancyhead[R]{\small\color{SlateMuted}\thepage}
-\fancyfoot[C]{\small\color{SlateMuted}Linear and Integer Programming --- Operations Research}
-\renewcommand{\headrulewidth}{0.4pt}
-\renewcommand{\footrulewidth}{0.4pt}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,array,multirow}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{algorithm}
+\usepackage{algorithmic}
+\usepackage{cite}
+% Remove this macro once Team contribution is filled in
+\newcommand{\tbd}[1]{\textcolor{red}{[#1]}}
+\newcommand{\OFF}{\mathrm{OFF}}
 
 \begin{document}
 
-\begin{center}
-    {\LARGE\textbf{\color{NavyBluePrimary}Technical Report: Mathematical Formulation and Implementation Specifications for the MILP Nurse Rostering Model}}\\[0.8em]
-    {\large\color{SlateMuted}Combinatorial Optimization, Goal Programming, and Software Architecture}\\[0.5em]
-    {\normalsize\textbf{Author:} Project Optimization Team \quad $\vert$ \quad \textbf{Course:} Linear and Integer Programming}
-\end{center}
+\title{Nurse Rostering with Mixed Integer Linear Programming and Simulated Annealing}
 
-\vspace{0.8em}
-\hrule height 1.2pt
-\vspace{1.5em}
+\author{\IEEEauthorblockN{Xavier Ventura Puchol, David Gilsanz Dom\'inguez, Jinhao Zhang Guo}
+\IEEEauthorblockA{Optimization course project, 2026\\
+Universitat Polit\`ecnica de Val\`encia}}
 
-\section{Operational Context and Problem Definition}
-Hospital healthcare staff management represents one of the most demanding challenges in modern operations research. Unlike conventional workforce scheduling in manufacturing or service industries, which typically matches aggregate headcounts against forecasted workload curves, the \textbf{Nurse Scheduling Problem (NSP)} requires the construction of individualized, detailed, and legally compliant rosters over extended planning horizons (typically 28 days or four weeks). This problem involves reconciling three competing operational dimensions:
+\maketitle
 
-\begin{itemize}[leftmargin=1.5em]
-    \item \textbf{Operational feasibility and patient safety:} Strict minimum staffing levels per department and shift, along with mandatory technical skills and qualifications.
-    \item \textbf{Labor regulations and contractual clauses:} Maximum total working hours, minimum consecutive rest periods, and legal limits on sustained night duties.
-    \item \textbf{Ergonomic preferences and workforce satisfaction:} Balanced distribution of weekend duties, stability in shift sequences, and accommodation of personal requests for days off.
-\end{itemize}
+\begin{abstract}
+This paper solves the hospital nurse rostering problem: assigning each nurse a shift or a day off for 28 days so that every shift has at least one qualified nurse and the total deviation from demand, contracts, and personal preferences is as low as possible. We present two approaches: (i) a Mixed Integer Linear Programming (MILP) model built with OR-Tools, where hard constraints guarantee coverage and one shift per day, and soft constraints use penalty variables weighted to match the official deviation count; and (ii) a simulated annealing (SA) metaheuristic that always works on feasible schedules, using CHANGE, SWAP, and BLOCK moves with fast windowed delta evaluation and a time-based geometric cooling schedule. In the MILP benchmark, CBC clearly outperforms SCIP and HiGHS, proving optimality on instances 01--05 in 8.1--23.6~s (serving as reference optima), although it remains far from the best known solutions on the larger instances 06 and 07 (132 and 147 vs.\ 17 and 57). In paired tests against the two course baselines, hill climbing, tabu search, and late acceptance hill climbing, SA gives the best results. After tuning and adding windowed evaluation, it reaches the optimal solution on instances 01--05 in every run and gets 21.7 and 57.4 on instances 06 and 07 (120~s, ten new seeds). We confirm these results using Friedman and Wilcoxon tests with Holm correction.
+\end{abstract}
 
-Computationally, the nurse scheduling problem is classified as \textbf{NP-hard}. The combination of multi-shift rotations, multi-skill qualifications, and individual ergonomic profiles causes the search space to grow exponentially with the number of staff members. Consequently, manual heuristics or ad-hoc rules are incapable of producing mathematically verified, globally robust schedules. This project formulates a \textbf{Mixed Integer Linear Programming (MILP)} model aimed at ensuring operational feasibility while minimizing total deviation from an ideal schedule.
+\begin{IEEEkeywords}
+nurse rostering, MILP, simulated annealing, goal programming, local search
+\end{IEEEkeywords}
 
-\section{System Data Schema and Instance Architecture}
-The scheduling engine consumes input data structured in standardized JSON format. Each instance encapsulates the temporal horizon, accredited medical skills, shift definitions, and the complete personnel registry.
+\section{Introduction}
+Hospitals never close: every shift on every day needs qualified staff, because a lack of nurses can put patients at risk. Staff is the most important resource in a hospital, and creating an individual schedule for each nurse---respecting contract rules, rest periods, and personal preferences---is a classic NP-hard problem \cite{b4}. Doing this manually is not enough to explore all possible schedules, so a good automated roster directly improves both patient care and nurse satisfaction.
 
-\subsection{Global Metadata and Instance Parameters}
-\begin{table}[H]
-\centering
-\small
-\renewcommand{\arraystretch}{1.2}
-\begin{tabularx}{\textwidth}{l p{3.2cm} X}
+In this project, we plan $D=28$ days for a group of nurses with different skills (\emph{Nurse}, \emph{HeadNurse}) and five shift types (E, L, D, N, DH). A schedule is \emph{feasible} if every shift each day has at least one qualified nurse and no nurse works more than one shift per day. Among all feasible schedules, we want the one that minimizes the total deviation from the ideal schedule: staffing demand, contract rules (total assignments, working and resting streaks, weekends), and personal preferences (unwanted patterns, days off, and shifts off). Each unit of deviation has a cost of 1.
+
+We solve the problem using two methods: an exact MILP model with the free solvers in OR-Tools, and a simulated annealing (SA) metaheuristic. The rest of the paper is organized as follows. Section~\ref{sec:ai} explains how we used generative AI. Section~\ref{sec:milp} describes the MILP model, Section~\ref{sec:meta} presents the metaheuristic, Section~\ref{sec:exp} shows the experiments, and Section~\ref{sec:conc} gives our conclusions.
+
+\section{Use of Generative Artificial Intelligence}\label{sec:ai}
+\textbf{Metaheuristic.} We used an AI coding assistant (Claude, Anthropic, via Claude Code) to write code, run experiments, and draft explanations based on the team's design questions. Independent checks (recalculating costs from scratch, comparing delta evaluation with full evaluation, using the official tester, and testing with new seeds) caught several AI mistakes: SA was not initially better than hill climbing, so we changed our focus; the idea that the greedy start is always better turned out to be false on instances 06--07; the improvement from the RUN move disappeared when we repeated the test; and some precomputations were placed inside \texttt{read\_problem\_instance}, which is not allowed by the template, so we moved them.
+
+\textbf{MILP and report.} We used Claude (chat interface) to move the notebook model into the \texttt{milp.py} class, review the code, write a test script, and help draft the slides and this report. The team found and fixed three errors: (i) a combined version of \texttt{run()} called helper methods that did not exist and never built \texttt{weekends} or \texttt{patterns}; (ii) the template's time-limit formula ignored the time spent reading data and building the model, which could cause a zero time limit or exceed the 120~s cap, so we added a conservative safety margin; (iii) an earlier written version of the model did not match the code in two constraints (the same-shift weekend constraint was missing the working-day term, and the minimum-streak constraint only detected the start of a streak). We kept the implemented model and verified it with an independent checker that produces the exact same objective value (Section~\ref{sec:milp}-F).
+
+\textbf{Team contribution.} \tbd{Describe, in the team's own words, which MILP and metaheuristic ideas are yours (e.g.\ penalty weights, boundary handling of streaks, the windowed evaluation), which alternatives you rejected and why, and where the full prompt logs are stored.}
+
+\section{MILP Model}\label{sec:milp}
+\subsection{Sets and parameters}
+Let $I=\{0,1,\dots,|I|-1\}$ be the set of available nurses (indexed by $i\in I$), $T=\{0,1,\dots,|T|-1\}$ the planning horizon days (with $|T|=D=28$), $S$ the set of daily shifts, $K$ the set of clinical skills, and $W=\{0,\dots,\lfloor |T|/7\rfloor-1\}$ the weekends. Day $0$ is a Monday, so weekend $w\in W$ consists of Saturday $t_{sat,w}=7w+5$ and Sunday $t_{sun,w}=7w+6$. For each nurse $i\in I$, $P_i$ is the set of unwanted patterns, where each pattern $p\in P_i$ is a shift sequence $(s^p_1,\dots,s^p_{L_p})$ of length $L_p$. Table~\ref{tab:const} lists all deterministic parameters.
+
+\begin{table}[t]
+\caption{Deterministic parameters of the model (read from the JSON instance).}\label{tab:const}
+\centering\scriptsize\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{3.0cm}>{\raggedright\arraybackslash}p{5.3cm}@{}}
 \toprule
-\rowcolor{TableHeadBg} \textbf{Attribute} & \textbf{Data Type} & \textbf{Operational Description} \\
-\midrule
-\texttt{number\_of\_days} & Positive integer & Total days in the planning horizon (indexed $0$ to $|T|-1$, e.g., 28 days). \\
-\texttt{skills} & Array of strings & Professional qualifications recognized by the service (e.g., \texttt{["Nurse", "HeadNurse"]}). \\
-\texttt{shifts} & Array of objects & Definitions and daily demand profiles for each working shift. \\
-\texttt{nurses} & Array of objects & Personnel census, contractual bounds, and individual preferences. \\
-\bottomrule
-\end{tabularx}
-\caption{Global instance configuration attributes.}
+Symbol & Meaning \\ \midrule
+$\mathrm{Demand}_{t,s}$ & Preferred number of nurses on shift $s$, day $t$ \\
+$\mathrm{ReqSkill}_s \in K$ & Required skill to cover shift $s$ \\
+$\mathrm{HasSkill}_{i,k}\in\{0,1\}$ & 1 if nurse $i$ holds skill $k$; 0 otherwise \\
+$\mathrm{MinAss}_i$, $\mathrm{MaxAss}_i$ & Target range of total working days for nurse $i$ \\
+$\mathrm{MinWorkCons}_i$,\newline $\mathrm{MaxWorkCons}_i$ & Target range of consecutive working days \\
+$\mathrm{MinFreeCons}_i$,\newline $\mathrm{MaxFreeCons}_i$ & Target range of consecutive free days \\
+$\mathrm{CompWknd}_i$,\newline $\mathrm{SameShfWknd}_i$ & Complete-weekend / same-shift-weekend flags \\
+$\mathrm{DayOffReq}_{i,t}\in\{0,1\}$ & 1 if nurse $i$ requested day $t$ off \\
+$\mathrm{ShiftOffReq}_{i,t,s}\in\{0,1\}$ & 1 if nurse $i$ requested to avoid $(t,s)$ \\ \bottomrule
+\end{tabular}
 \end{table}
 
-\subsection{Shift Specification (\texttt{shifts})}
-\begin{table}[H]
-\centering
-\small
-\renewcommand{\arraystretch}{1.2}
-\begin{tabularx}{\textwidth}{l p{3.2cm} X}
+\subsection{Decision variables}
+Table~\ref{tab:vars} lists the decision variables. We only create $x_{i,t,s}$ when $\mathrm{HasSkill}_{i,\mathrm{ReqSkill}_s}=1$, which automatically enforces the skill requirement and keeps the model smaller. The penalty variables are continuous in $[0,1]$: since each one is bounded below by an integer expression of binary variables and has a positive cost, it naturally takes an integer value at the optimum, avoiding unnecessary branching.
+
+\begin{table}[t]
+\caption{Decision variables.}\label{tab:vars}
+\centering\scriptsize\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{2.3cm}c>{\raggedright\arraybackslash}p{4.6cm}@{}}
 \toprule
-\rowcolor{TableHeadBg} \textbf{Shift Attribute} & \textbf{Data Type} & \textbf{Operational Description} \\
-\midrule
-\texttt{shift\_id} & String & Unique shift identifier (e.g., \texttt{"E"} for Early/Morning, \texttt{"L"} for Late, \texttt{"D"} for Day, \texttt{"N"} for Night, \texttt{"DH"} for Day Head Nurse). \\
-\texttt{needed\_skill} & String & Mandatory technical skill required to execute the shift. \\
-\texttt{demand} & Array of integers & Vector of length $|T|$ specifying preferred staffing levels for each day. \\
-\bottomrule
-\end{tabularx}
-\caption{Attributes defining each operational shift.}
+Variable & Domain & Meaning \\ \midrule
+$x_{i,t,s}$ & $\{0,1\}$ & Nurse $i$ works shift $s$ on day $t$ \\
+$u_{i,t}$ & $\{0,1\}$ & Nurse $i$ works on day $t$ \\
+$d^{dem+}_{t,s}$, $d^{dem-}_{t,s}$ & $\mathbb{Z}_{\ge0}$ & Over/understaffing of $(t,s)$ \\
+$\delta^{ass+}_i$, $\delta^{ass-}_i$ & $\mathbb{Z}_{\ge0}$ & Days above $\mathrm{MaxAss}_i$ / below $\mathrm{MinAss}_i$ \\
+$\delta^{work\_max}_{i,t}$ & $[0,1]$ & Window $[t,t+\mathrm{MaxWorkCons}_i]$ worked \\
+$\delta^{free\_max}_{i,t}$ & $[0,1]$ & Window $[t,t+\mathrm{MaxFreeCons}_i]$ free \\
+$\delta^{work\_min}_{i,t,k}$ & $[0,1]$ & Working streak of $k<\mathrm{MinWorkCons}_i$ at $t$ \\
+$\delta^{free\_min}_{i,t,k}$ & $[0,1]$ & Free streak of $k<\mathrm{MinFreeCons}_i$ at $t$ \\
+$y^{incomp}_{i,w}$ & $[0,1]$ & Incomplete weekend $w$ \\
+$y^{diff}_{i,w}$ & $[0,1]$ & Different shifts on weekend $w$ \\
+$y^{pattern}_{i,t,p}$ & $[0,1]$ & Unwanted pattern $p$ starts on day $t$ \\
+$y^{dayoff}_{i,t}$,\newline $y^{shiftoff}_{i,t,s}$ & $[0,1]$ & Day-off / shift-off request violated \\ \bottomrule
+\end{tabular}
 \end{table}
 
-\subsection{Nurse Registry and Contractual Profiles (\texttt{nurses})}
-\begin{table}[H]
-\centering
-\small
-\renewcommand{\arraystretch}{1.15}
-\begin{tabularx}{\textwidth}{l p{2.8cm} X}
-\toprule
-\rowcolor{TableHeadBg} \textbf{Nurse Attribute} & \textbf{Data Type} & \textbf{Contractual / Ergonomic Clause} \\
-\midrule
-\texttt{nurse\_id} & Integer / String & Unique identifier of the nurse. \\
-\texttt{skills} & Array of strings & Accredited qualifications held by the professional. \\
-\texttt{days\_off\_requests} & Array of integers & Specific calendar days requested as mandatory free days. \\
-\texttt{shift\_off\_requests} & Array of objects & Specific day-shift pairs $(t, s)$ requested to be avoided. \\
-\texttt{min\_assignments} & Integer & Minimum total working days desired in the horizon. \\
-\texttt{max\_assignments} & Integer & Maximum allowable working days per contract. \\
-\texttt{min\_consecutive\_days} & Integer & Minimum consecutive working days when starting a duty block. \\
-\texttt{max\_consecutive\_days} & Integer & Maximum allowable consecutive working days before rest. \\
-\texttt{min\_consecutive\_free\_days} & Integer & Minimum consecutive rest days when entering a free block. \\
-\texttt{max\_consecutive\_free\_days} & Integer & Maximum desired consecutive rest days. \\
-\texttt{complete\_weekends} & Boolean & Mandates working both Saturday and Sunday, or neither. \\
-\texttt{same\_shift\_weekend} & Boolean & Requires identical shift assignment across Saturday and Sunday. \\
-\texttt{unwanted\_patterns} & Array of strings & Prohibited shift sequences (e.g., \texttt{"L-D"}, \texttt{"N-E"}, or \texttt{"N-N-N"}). \\
-\bottomrule
-\end{tabularx}
-\caption{Contractual parameters and personal preferences per nurse.}
-\end{table}
-
-\section{Mathematical Notation: Sets, Indices, and Parameters}
-
-\subsection{Sets and Indices}
-\begin{itemize}[leftmargin=1.5em]
-    \item $I = \{0, 1, \dots, |I|-1\}$: Set of available nurses, indexed by $i \in I$.
-    \item $T = \{0, 1, \dots, |T|-1\}$: Set of calendar days in the horizon, indexed by $t \in T$.
-    \item $S$: Set of operational daily shifts, indexed by $s \in S$.
-    \item $K$: Set of recognized technical skills, indexed by $k \in K$.
-    \item $W$: Set of weekends within the horizon, indexed by $w \in W$. Each weekend $w$ comprises the pair of calendar days $\{t_{\text{sat},w}, t_{\text{sun},w}\} \subset T$.
-    \item $P_i$: Set of unwanted shift patterns defined for nurse $i$. Each pattern $p \in P_i$ is a tuple $(s_1^p, s_2^p, \dots, s_{L_p}^p)$ of length $L_p$.
-\end{itemize}
-
-\subsection{Deterministic System Parameters}
-\begin{itemize}[leftmargin=1.5em]
-    \item $\text{Demand}_{t,s} \in \mathbb{Z}_{\ge 0}$: Preferred number of nurses assigned to shift $s$ on day $t$.
-    \item $\text{ReqSkill}_s \in K$: Technical skill required to perform shift $s$.
-    \item $\text{HasSkill}_{i,k} \in \{0, 1\}$: Binary parameter equal to $1$ if nurse $i$ holds skill $k$, and $0$ otherwise.
-    \item $\text{MinAss}_i, \text{MaxAss}_i \in \mathbb{Z}_{\ge 0}$: Contractual bounds on total working days for nurse $i$.
-    \item $\text{MinWorkCons}_i, \text{MaxWorkCons}_i \in \mathbb{Z}_{\ge 0}$: Bounds on consecutive working days for nurse $i$.
-    \item $\text{MinFreeCons}_i, \text{MaxFreeCons}_i \in \mathbb{Z}_{\ge 0}$: Bounds on consecutive rest days for nurse $i$.
-    \item $\text{CompWknd}_i \in \{0, 1\}$: Binary parameter indicating the complete weekend requirement.
-    \item $\text{SameShfWknd}_i \in \{0, 1\}$: Binary parameter indicating identical weekend shifts.
-    \item $\text{DayOffReq}_{i,t} \in \{0, 1\}$: Indicator equal to $1$ if nurse $i$ requested day $t$ off.
-    \item $\text{ShiftOffReq}_{i,t,s} \in \{0, 1\}$: Indicator equal to $1$ if nurse $i$ requested to avoid shift $s$ on day $t$.
-\end{itemize}
-
-\section{Decision Variables}
-
-\subsection{Primary Assignment Variables}
-\begin{itemize}[leftmargin=1.5em]
-    \item $x_{i,t,s} \in \{0, 1\}$: Binary variable equal to $1$ if nurse $i$ is assigned to shift $s$ on day $t$, and $0$ otherwise.
-    \item $u_{i,t} \in \{0, 1\}$: Binary variable indicating daily presence. Equal to $1$ if nurse $i$ works on day $t$, and $0$ if resting:
-    \begin{equation}
-        u_{i,t} = \sum_{s \in S} x_{i,t,s} \quad \forall i \in I, \; \forall t \in T
-    \end{equation}
-\end{itemize}
-
-\subsection{Slack and Penalty Variables (Goal Programming)}
-\begin{itemize}[leftmargin=1.5em]
-    \item $d_{t,s}^{\text{dem}+}, d_{t,s}^{\text{dem}-} \in \mathbb{Z}_{\ge 0}$: Positive deviation (overstaffing) and negative deviation (understaffing) relative to preferred demand $\text{Demand}_{t,s}$.
-    \item $d_i^{\text{ass}+}, d_i^{\text{ass}-} \in \mathbb{Z}_{\ge 0}$: Excessive days worked beyond $\text{MaxAss}_i$ or deficit below $\text{MinAss}_i$.
-    \item $d_{i,t}^{\text{work\_max}} \in \mathbb{Z}_{\ge 0}$: Number of days exceeding the consecutive work limit.
-    \item $y_{i,t,k}^{\text{work\_min}} \in \{0, 1\}$: Binary penalty for short working blocks of length $k < \text{MinWorkCons}_i$.
-    \item $d_{i,t}^{\text{free\_max}} \in \mathbb{Z}_{\ge 0}$: Number of days exceeding the consecutive rest limit.
-    \item $y_{i,t,k}^{\text{free\_min}} \in \{0, 1\}$: Binary penalty for short rest blocks of length $k < \text{MinFreeCons}_i$.
-    \item $y_{i,w}^{\text{incomp}} \in \{0, 1\}$: Binary indicator equal to $1$ if nurse $i$ works only one day of weekend $w$.
-    \item $y_{i,w}^{\text{diff}} \in \{0, 1\}$: Binary indicator equal to $1$ if nurse $i$ works both days of weekend $w$ but with distinct shifts.
-    \item $y_{i,t,p}^{\text{pattern}} \in \{0, 1\}$: Binary indicator equal to $1$ if unwanted pattern $p$ occurs starting on day $t$.
-    \item $y_{i,t}^{\text{dayoff}} \in \{0, 1\}$: Binary indicator equal to $1$ if nurse $i$ is assigned on a requested day off.
-    \item $y_{i,t,s}^{\text{shiftoff}} \in \{0, 1\}$: Binary indicator equal to $1$ if nurse $i$ is assigned to an unwanted shift.
-\end{itemize}
-
-\section{Hard Operational Constraints (Feasibility)}
-Hard constraints define the space of admissible solutions. Any violation renders the schedule operationally infeasible, assigned an infinite cost ($\infty$).
-
-\subsection{Mandatory Shift Coverage with Qualified Personnel}
-For service viability, every daily shift must have at least one nurse assigned possessing the required qualification:
+\subsection{Hard constraints}
+\textbf{H1 -- Coverage.} Every shift on every day must have at least one qualified nurse:
 \begin{equation}
-    \sum_{i \in I \,:\, \text{HasSkill}_{i, \text{ReqSkill}_s} = 1} x_{i,t,s} \ge 1 \quad \forall t \in T, \; \forall s \in S
+\sum_{i\in I:\,\mathrm{HasSkill}_{i,\mathrm{ReqSkill}_s}=1} x_{i,t,s}\ \ge 1\qquad \forall t\in T,\ s\in S.
 \end{equation}
-Furthermore, nurses are strictly prohibited from performing shifts for which they lack the appropriate skill:
+\textbf{H2 -- One shift per day.} The daily presence indicator equals the sum of the nurse's shifts. Because $u_{i,t}$ is binary, each nurse can work at most one shift per day:
 \begin{equation}
-    x_{i,t,s} = 0 \quad \forall i \in I, \; \forall t \in T, \; \forall s \in S \;:\; \text{HasSkill}_{i, \text{ReqSkill}_s} = 0
+u_{i,t}=\sum_{s\in S:\,\mathrm{HasSkill}_{i,\mathrm{ReqSkill}_s}=1} x_{i,t,s}\qquad \forall i\in I,\ t\in T.
 \end{equation}
 
-\subsection{Single Shift Assignment per Day (No Double Shifts)}
-A nurse cannot be scheduled for more than one shift on the same calendar day:
+\subsection{Soft constraints}
+\textbf{S1 -- Demand.} Measures overstaffing and understaffing compared to $\mathrm{Demand}_{t,s}$:
 \begin{equation}
-    \sum_{s \in S} x_{i,t,s} \le 1 \quad \forall i \in I, \; \forall t \in T
+\sum_{i\in I} x_{i,t,s}-d^{dem+}_{t,s}+d^{dem-}_{t,s}=\mathrm{Demand}_{t,s}\quad \forall t\in T,\ s\in S.
 \end{equation}
-Coupled with (1), this guarantees that $u_{i,t} \in \{0, 1\}$ functions as an exact binary indicator of daily attendance.
-
-\section{Soft Constraints Formulation and Linearization}
-
-\subsection{Shift Demand Fulfillment}
-Staffing levels should track preferred demand $\text{Demand}_{t,s}$. Overstaffing and understaffing deviations are captured linearly:
-\begin{equation}
-    \sum_{i \in I} x_{i,t,s} - d_{t,s}^{\text{dem}+} + d_{t,s}^{\text{dem}-} = \text{Demand}_{t,s} \quad \forall t \in T, \; \forall s \in S
-\end{equation}
-where $d_{t,s}^{\text{dem}+}, d_{t,s}^{\text{dem}-} \ge 0$.
-
-\subsection{Total Contractual Assignments}
-The cumulative days worked by nurse $i$ must ideally stay within $[\text{MinAss}_i, \text{MaxAss}_i]$:
+\textbf{S2 -- Total assignments.}
 \begin{align}
-    \sum_{t \in T} u_{i,t} + d_i^{\text{ass}-} &\ge \text{MinAss}_i \quad \forall i \in I \\
-    \sum_{t \in T} u_{i,t} - d_i^{\text{ass}+} &\le \text{MaxAss}_i \quad \forall i \in I
+\textstyle\sum_{t\in T} u_{i,t}+\delta^{ass-}_i&\ge \mathrm{MinAss}_i, & \textstyle\sum_{t\in T} u_{i,t}-\delta^{ass+}_i&\le \mathrm{MaxAss}_i.
 \end{align}
-where $d_i^{\text{ass}-}, d_i^{\text{ass}+} \ge 0$.
-
-\subsection{Consecutive Working Days and Rest Cycles}
-
-\subsubsection{Consecutive Working Days}
-To constrain working streaks exceeding $\text{MaxWorkCons}_i$, sliding windows of size $(\text{MaxWorkCons}_i + 1)$ are bounded:
+\textbf{S3 -- Maximum working streak.} Every window of $\mathrm{MaxWorkCons}_i+1$ consecutive working days adds a penalty of 1. A streak of length $L>\mathrm{MaxWorkCons}_i$ contains exactly $L-\mathrm{MaxWorkCons}_i$ such windows, matching the exact deviation:
 \begin{equation}
-    \sum_{\tau=t}^{t + \text{MaxWorkCons}_i} u_{i,\tau} - d_{i,t}^{\text{work\_max}} \le \text{MaxWorkCons}_i \quad \forall i \in I, \; \forall t \le |T| - \text{MaxWorkCons}_i - 1
+\sum_{\tau=t}^{t+\mathrm{MaxWorkCons}_i}u_{i,\tau}-\delta^{work\_max}_{i,t}\le \mathrm{MaxWorkCons}_i,
 \end{equation}
-For minimum working streaks, blocks of length $k < \text{MinWorkCons}_i$ isolated between rest days are penalized:
+for all $i\in I$ and $0\le t\le |T|-\mathrm{MaxWorkCons}_i-1$.
+
+\textbf{S4 -- Maximum free streak.} Similarly, every window of $\mathrm{MaxFreeCons}_i+1$ consecutive free days is penalized:
 \begin{equation}
-    y_{i,t,k}^{\text{work\_min}} \ge (1 - u_{i,t-1}) + (1 - u_{i,t+k}) + \sum_{\tau=t}^{t+k-1} u_{i,\tau} - (k+1)
+\sum_{\tau=t}^{t+\mathrm{MaxFreeCons}_i}u_{i,\tau}+\delta^{free\_max}_{i,t}\ge 1,
 \end{equation}
+for all $i\in I$ and $0\le t\le |T|-\mathrm{MaxFreeCons}_i-1$.
 
-\subsubsection{Consecutive Free Days}
-Using the rest indicator $v_{i,t} = (1 - u_{i,t})$, analogous sliding window constraints evaluate rest periods relative to $[\text{MinFreeCons}_i, \text{MaxFreeCons}_i]$, accumulating violations into $d_{i,t}^{\text{free\_max}}$ and $y_{i,t,k}^{\text{free\_min}}$.
-
-\subsection{Weekend Clauses}
-For each weekend $w \in W$, comprising Saturday $t_{\text{sat},w}$ and Sunday $t_{\text{sun},w}$:
-\begin{enumerate}[leftmargin=1.5em]
-    \item \textbf{Complete Weekends (\texttt{complete\_weekends}):} If a nurse works on a weekend, both days must be worked:
-    \begin{align}
-        u_{i, t_{\text{sat},w}} - u_{i, t_{\text{sun},w}} &\le y_{i,w}^{\text{incomp}} \quad \forall i \in I \,:\, \text{CompWknd}_i = 1, \; \forall w \in W \\
-        u_{i, t_{\text{sun},w}} - u_{i, t_{\text{sat},w}} &\le y_{i,w}^{\text{incomp}} \quad \forall i \in I \,:\, \text{CompWknd}_i = 1, \; \forall w \in W
-    \end{align}
-    \item \textbf{Same Shift over Weekends (\texttt{same\_shift\_weekend}):} If working both Saturday and Sunday, identical shifts must be assigned:
-    \begin{align}
-        x_{i, t_{\text{sat},w}, s} - x_{i, t_{\text{sun},w}, s} &\le y_{i,w}^{\text{diff}} \quad \forall i \in I \,:\, \text{SameShfWknd}_i = 1, \; \forall w \in W, \; \forall s \in S \\
-        x_{i, t_{\text{sun},w}, s} - x_{i, t_{\text{sat},w}, s} &\le y_{i,w}^{\text{diff}} \quad \forall i \in I \,:\, \text{SameShfWknd}_i = 1, \; \forall w \in W, \; \forall s \in S
-    \end{align}
-\end{enumerate}
-
-\subsection{Detection of Unwanted Shift Patterns}
-Given a pattern $p = (s_1^p, s_2^p, \dots, s_{L_p}^p)$ of length $L_p$ (e.g., Late shift followed by Day/Morning, or three consecutive Nights):
+\textbf{S5 -- Minimum working streak.} For each length $k=1,\dots,\mathrm{MinWorkCons}_i-1$ and start day $t$ ($0\le t\le |T|-k$), with $e=t+k$:
 \begin{equation}
-    \sum_{\ell=1}^{L_p} x_{i, \, t+\ell-1, \, s_\ell^p} - (L_p - 1) \le y_{i,t,p}^{\text{pattern}} \quad \forall i \in I, \; \forall p \in P_i, \; \forall t \le |T| - L_p
+\delta^{work\_min}_{i,t,k}\ \ge\ (1-u_{i,t-1})+(1-u_{i,e})+\!\sum_{\tau=t}^{e-1}\!u_{i,\tau}-(k+1),
 \end{equation}
+where $u_{i,-1}=u_{i,|T|}=0$. The right-hand side is 1 only when the nurse works all $k$ days and rests on both adjacent days. Its weight in the objective is $\mathrm{MinWorkCons}_i-k$, the number of missing days. Streaks cut by the start or end of the month are treated as complete streaks. For example, if $\mathrm{MinWorkCons}_i=3$ and nurse $i$ works only on day $t=4$ ($u_{i,3}=0, u_{i,4}=1, u_{i,5}=0$), then for $k=1$ the right-hand side is $1+1+1-2=1$, forcing $\delta^{work\_min}_{i,4,1}=1$ with weight $3-1=2$ missing days; if the nurse also worked on day 5, the right-hand side drops to $0$.
 
-\subsection{Day Off and Shift Off Requests}
+\textbf{S6 -- Minimum free streak.} Symmetrically, for $k=1,\dots,\mathrm{MinFreeCons}_i-1$:
+\begin{equation}
+\delta^{free\_min}_{i,t,k}\ \ge\ u_{i,t-1}+u_{i,e}+\!\sum_{\tau=t}^{e-1}\!(1-u_{i,\tau})-(k+1),
+\end{equation}
+with $u_{i,-1}=u_{i,|T|}=1$ (days outside the planning period count as working), weighted by $\mathrm{MinFreeCons}_i-k$.
+
+\textbf{S7 -- Complete weekends} ($\mathrm{CompWknd}_i=1$). If a nurse works only one of the two weekend days, the weekend is incomplete:
+\begin{equation}
+u_{i,t_{sat,w}}-u_{i,t_{sun,w}}\le y^{incomp}_{i,w},\quad u_{i,t_{sun,w}}-u_{i,t_{sat,w}}\le y^{incomp}_{i,w}.
+\end{equation}
+\textbf{S8 -- Same shift on the weekend} ($\mathrm{SameShfWknd}_i=1$), $\forall s\in S$ with $\mathrm{HasSkill}_{i,\mathrm{ReqSkill}_s}=1$, writing $a=t_{sat,w}$, $b=t_{sun,w}$:
 \begin{align}
-    u_{i,t} &\le y_{i,t}^{\text{dayoff}} \quad \forall i \in I, \; \forall t \in T \,:\, \text{DayOffReq}_{i,t} = 1 \\
-    x_{i,t,s} &\le y_{i,t,s}^{\text{shiftoff}} \quad \forall i \in I, \; \forall (t,s) \,:\, \text{ShiftOffReq}_{i,t,s} = 1
+x_{i,a,s}-x_{i,b,s}+u_{i,b}-1&\le y^{diff}_{i,w},\\
+x_{i,b,s}-x_{i,a,s}+u_{i,a}-1&\le y^{diff}_{i,w}.
 \end{align}
+The $u$ terms ensure that this penalty only applies when the nurse works \emph{both} days with different shifts. Otherwise, working just one day would be penalized twice (by S7 and S8).
 
-\section{Global Objective Function and Benchmark Reconciliation}
-The primary objective is to find a feasible schedule that minimizes total aggregate penalties:
+\textbf{S9 -- Unwanted patterns.} For each pattern $p\in P_i$ and start day $t\le |T|-L_p$, only if the nurse has the required skill for every shift in the pattern:
 \begin{equation}
-    \mathbf{\min Z = \sum_{t \in T} \sum_{s \in S} \left( d_{t,s}^{\text{dem}+} + d_{t,s}^{\text{dem}-} \right) + \sum_{i \in I} \text{Penalty}_i}
+\sum_{l=1}^{L_p}x_{i,t+l-1,s^p_l}-y^{pattern}_{i,t,p}\le L_p-1.
 \end{equation}
-where individual nurse penalty $\text{Penalty}_i$ consolidates contractual and personal violations:
+\textbf{S10 -- Requests.} $u_{i,t}\le y^{dayoff}_{i,t}$ whenever $\mathrm{DayOffReq}_{i,t}=1$, and $x_{i,t,s}\le y^{shiftoff}_{i,t,s}$ whenever $\mathrm{ShiftOffReq}_{i,t,s}=1$ (and $\mathrm{HasSkill}_{i,\mathrm{ReqSkill}_s}=1$).
+
+\subsection{Objective function}
+The model minimizes the total deviation from the ideal schedule. Each unit counts as 1, except for minimum streaks, which are weighted by how many days are missing:
+\begin{align}
+\min Z={}&\sum_{t,s}(d^{dem+}_{t,s}+d^{dem-}_{t,s})+\sum_{i\in I}(\delta^{ass+}_i+\delta^{ass-}_i)\nonumber\\
+&+\sum_{i,t}(\delta^{work\_max}_{i,t}+\delta^{free\_max}_{i,t})\nonumber\\
+&+\sum_{i,t,k}(\mathrm{MinWorkCons}_i-k)\,\delta^{work\_min}_{i,t,k}\nonumber\\
+&+\sum_{i,t,k}(\mathrm{MinFreeCons}_i-k)\,\delta^{free\_min}_{i,t,k}\nonumber\\
+&+\sum_{i,w}(y^{incomp}_{i,w}+y^{diff}_{i,w})+\sum_{i,t,p}y^{pattern}_{i,t,p}\nonumber\\
+&+\sum_{i,t}y^{dayoff}_{i,t}+\sum_{i,t,s}y^{shiftoff}_{i,t,s}.
+\end{align}
+With these weights, $Z$ matches the official deviation count from the project specification (23 units in the single-nurse worked example).
+
+\subsection{Implementation, size and verification}
+The model is built inside \texttt{run()} using \texttt{pywraplp}, with helper methods \texttt{\_create\_variables}, \texttt{\_add\_hard\_constraints}, \texttt{\_add\_soft\_constraints}, and \texttt{\_set\_objective}. The solver uses a single thread, and its time limit is the total deadline $L$ minus the time already used for reading and model construction and a conservative safety margin of $\min(30,0.25L)$ seconds (with a minimum of 1 second). This margin ensures that CBC finishes closing its current node and extracting the solution safely below the 120~s tournament cap. The default solver is CBC. For instance 01 (28 days, 5 shifts, 49 nurses), the model has 13,614 variables and 9,574 constraints (\texttt{solver.NumVariables()}, \texttt{solver.NumConstraints()}), while the larger instances 06--07 reach roughly 23,000 variables and 19,000 constraints.
+
+To verify the model, we wrote an independent checker that recalculates the deviation directly from the problem rules. On instance 01, CBC finds the optimum $Z=162$ in 23.6~s, and the checker gives the exact same value: demand 135, assignments 21, weekends 1, requests 5, and zero for streaks and patterns. This instance is limited by demand: total demand is 740 nurse-shifts, while the maximum capacity is $\sum_{i\in I}\mathrm{MaxAss}_i=590$. Therefore, at least 150 units of deviation are unavoidable, and the solver balances understaffing against exceeding $\mathrm{MaxAss}_i$.
+
+\section{Metaheuristic Design}\label{sec:meta}
+Our metaheuristic is a simulated annealing (SA) algorithm \cite{b15} that always works on feasible schedules. It starts from a randomized greedy roster, applies three local moves scored with an exact windowed delta evaluation, and accepts worse solutions with a probability that decreases over time. For compactness in this section, we denote the number of nurses by $N=|I|$ (indexed by $n\in I$), the days by $d\in T$ ($D=|T|=28$), and the preferred demand by $r_{d,s}=\mathrm{Demand}_{d,s}$.
+
+\subsection{Representation and feasibility}
+Let $A_n=\{s\in S:\mathrm{HasSkill}_{n,\mathrm{ReqSkill}_s}=1\}$ be the shifts nurse $n$ is qualified for. A solution is a matrix $X=(x_{n,d})$ where:
 \begin{equation}
-\begin{aligned}
-    \text{Penalty}_i = & \; (d_i^{\text{ass}+} + d_i^{\text{ass}-}) \\
-    & + \sum_{t} (d_{i,t}^{\text{work\_min}} + d_{i,t}^{\text{work\_max}}) + \sum_{t} (d_{i,t}^{\text{free\_min}} + d_{i,t}^{\text{free\_max}}) \\
-    & + \sum_{w \in W} y_{i,w}^{\text{incomp}} + \sum_{w \in W} y_{i,w}^{\text{diff}} \\
-    & + \sum_{p \in P_i} \sum_{t} y_{i,t,p}^{\text{pattern}} \\
-    & + \sum_{t \,:\, \text{DayOffReq}_{i,t}=1} y_{i,t}^{\text{dayoff}} + \sum_{(t,s) \,:\, \text{ShiftOffReq}_{i,t,s}=1} y_{i,t,s}^{\text{shiftoff}}
-\end{aligned}
+x_{n,d}\in A_n\cup\{\OFF\},\quad 0\le n< N,\ 0\le d<D.
 \end{equation}
+This direct representation is the standard choice in nurse scheduling \cite{b4}. Two hard constraints are always satisfied automatically (one shift per day and only allowed skills). The third constraint, $cov_{d,s}=|\{n:x_{n,d}=s\}|\ge1$, is checked before scoring each move. Because the search never visits infeasible schedules, we do not need repair methods or penalties, and the best saved schedule is always valid for \texttt{get\_best\_solution}. We rejected an indirect encoding (a nurse permutation with a greedy decoder \cite{b1}) because every small change would require rebuilding and re-evaluating the entire schedule.
 
-\subsection{Benchmark Validation: The Case of Paul}
-In the official benchmark roster for nurse Paul, the schedule yields exactly \textbf{23 penalty units}, reconciled as follows:
-\begin{itemize}[leftmargin=1.5em]
-    \item \textbf{4 units:} Excess working days ($20$ days worked vs. $\text{MaxAss} = 16$).
-    \item \textbf{4 units:} Working streak violations ($1$ extra day in week 1, $1$ missing day in week 2, and $1$ excess plus $1$ deficit in week 3).
-    \item \textbf{1 unit:} Consecutive rest violation ($3$ consecutive free days vs. $\text{MaxFreeCons} = 2$ between weeks 1 and 2).
-    \item \textbf{1 unit:} Incomplete weekend (worked single day).
-    \item \textbf{1 unit:} Different weekend shift (worked Saturday and Sunday with non-identical shifts).
-    \item \textbf{3 units:} Unwanted pattern occurrences of three consecutive night shifts (\texttt{N-N-N}).
-    \item \textbf{2 units:} Unwanted pattern transitions of night followed by morning (\texttt{N-E}).
-    \item \textbf{1 unit:} Worked on an explicitly requested day off.
-    \item \textbf{4 units:} Assigned to night shift on dates with explicit night-off requests.
-    \item \textbf{2 units:} Assigned to morning shift on dates with morning-off requests.
-\end{itemize}
+\subsection{Objective}
+The objective function is the total deviation from the ideal schedule:
+\begin{equation}
+f(X)=\sum_{d}\sum_{s}\left|cov_{d,s}-r_{d,s}\right|+\sum_{n=0}^{N-1}g_n(X_n),
+\end{equation}
+where $g_n$ sums the personal deviations for nurse $n$ (total working days, working and resting streaks, weekend rules, unwanted patterns, and unmet requests), with each unit costing 1. Aside from demand, every term depends only on a single row $X_n$: a move involving one or two nurses only changes their $g_n$ values and the demand on the affected days. Thus, $f$ matches the MILP objective $Z$.
 
-\section{Implementation Architecture and Tournament Rules}
+\subsection{Initial solution}
+Similar to GRASP construction \cite{b11}, each slot $(d,s)$ is assigned day by day to the free qualified nurse with the lowest score:
+\begin{equation}
+score_n=\frac{w_n}{\mathrm{MaxAss}_n}+\rho_{n,d,s}+2\phi_n+0.3\,u,
+\end{equation}
+where $w_n$ is the number of days already assigned, $\rho_{n,d,s}=1$ if the nurse requested that day or shift off, $\phi_n=1$ if $w_n\ge \mathrm{MaxAss}_n$, and $u\sim U(0,1)$. First, every shift gets one nurse, starting with the shifts that fewest nurses can do; then shifts are filled up to their demand. The random noise makes the starting schedule of run $i$ depend only on seed $i$, which allows fair paired comparisons.
 
-\subsection{Code Architecture and Execution Environment}
-\begin{itemize}[leftmargin=1.5em]
-    \item \textbf{Entry Point (\texttt{milp.py}):} The mathematical model must be encapsulated within a clean, executable class whose \texttt{run()} method receives the JSON instance and returns the schedule array. Pre-solving in the constructor is strictly forbidden.
-    \item \textbf{Solver Framework:} Google OR-Tools (\texttt{pywraplp}) utilizing free, open-source linear solvers (e.g., CBC or SCIP).
-    \item \textbf{Computational Constraints:} Python 3.10 runtime, strictly single-threaded execution (no multiprocessing or parallel solver threads), and an 8 GB RAM limit. No disk caching or inter-run memory persistence is permitted.
-\end{itemize}
+\subsection{Neighbourhood}
+Three moves are chosen with probabilities 0.70/0.15/0.15 (illustrated in Fig.~\ref{fig:moves}): \textsc{Change}$(n,d,v)$ assigns nurse $n$ a new value $v\in A_n\cup\{\OFF\}$ on day $d$; \textsc{Swap}$(n_1,n_2,d)$ exchanges day $d$ between two nurses without changing daily coverage; and \textsc{Block}$(n_1,n_2,d_1,d_2)$ swaps 2--7 consecutive days between two nurses. Any move that leaves a shift empty or violates skill rules is rejected. \textsc{Change} and \textsc{Swap} are standard moves in the literature \cite{b5,b2}; \textsc{Block} is inspired by larger neighborhoods \cite{b5,b7} and was added because a single \textsc{Change} often breaks a streak and increases the cost, while swapping an entire block is often neutral or better. Using only \textsc{Change}, the cost on instance 06 went up from 43.2 to 50.0 during tuning.
 
-\subsection{Experimental Methodology (\texttt{experiments\_milp.py})}
-\begin{itemize}[leftmargin=1.5em]
-    \item \textbf{Time Limit:} Exactly \textbf{120 seconds} per run, encompassing instance parsing, model construction, and solver execution.
-    \item \textbf{Evaluation Metric:} Objective function value $Z$ achieved by the best feasible solution at 120 seconds. Ties broken by shortest runtime. Infeasible solutions score $\infty$.
-    \item \textbf{Hyperparameter Tuning:} Systematic parameter exploration (Grid Search, Random Search, or Bayesian Optimization) evaluated across the 7 official training instances.
-\end{itemize}
-
-\subsection{Competitive Tournament}
-Models are evaluated against a baseline strategy and peer submissions on unreleased test instances. The \textbf{baseline strategy} solves a relaxed MILP that only satisfies hard constraints and shift demand, omitting individual preferences.
-
-\section{Technical Governance and Human Agency Evaluation}
-The project enforces a rigorous \textbf{Human Agency} evaluation framework. While Generative AI is permitted for conceptual and technical support, grading depends entirely on verifying that the student team acts as the true architect and engineer of the solution. Assessment comprises a 10-page IEEE format paper in English and a \textbf{30--40 minute mandatory oral defense}:
-
-\begin{itemize}[leftmargin=1.5em]
-    \item \textbf{Phase 1: Executive Briefing (10 minutes):} High-level presentation of key decision variables, non-trivial linearizations, and benchmark comparisons.
-    \item \textbf{Phase 2: Technical Audit (20--30 minutes):} Live questioning of any team member with the IDE and raw prompt logs open on screen.
-\end{itemize}
-
-\begin{table}[H]
-\centering
-\small
-\renewcommand{\arraystretch}{1.2}
-\begin{tabularx}{\textwidth}{l p{2.5cm} X}
+\begin{figure}[t]
+\centering\scriptsize\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}l|cccc|l@{}}
 \toprule
-\rowcolor{TableHeadBg} \textbf{Evaluation Dimension} & \textbf{Agency Weight} & \textbf{Key Criteria Assessed} \\
-\midrule
-\textbf{Code \& Mathematical Fluency} & 35\% & Immediate explanation of any index, constraint, or code line in \texttt{milp.py} without single-author delegation. \\
-\textbf{Architectural Justification} & 35\% & Rigorous defense of linearization choices, Big-$M$ bounds, solver parameter tradeoffs, and time limit management. \\
-\textbf{Critical AI Auditing} & 30\% & Demonstration of how AI hallucinations were identified, critiqued, and corrected through human decision-making. \\
-\bottomrule
-\end{tabularx}
-\caption{Human Agency grading criteria and weighting.}
+Move & $d_1$ & $d_2$ & $d_3$ & $d_4$ & Effect \\ \midrule
+\textsc{Change} ($n_1$) & E & \textbf{L}$\to$\textbf{OFF} & L & OFF & 1 nurse, 1 day \\
+\textsc{Swap} ($n_1,n_2$) & E / N & \textbf{L}$\leftrightarrow$\textbf{D} & L / D & OFF / E & 2 nurses, 1 day \\
+\textsc{Block} ($n_1,n_2$) & E / N & \textbf{L L}$\leftrightarrow$\textbf{D D} & \multicolumn{1}{c|}{} & OFF / E & 2 nurses, 2--7 days \\ \bottomrule
+\end{tabular}
+\caption{Illustration of the three neighborhood operators on a 4-day slice of two nurses' rosters ($n_1$ / $n_2$).}\label{fig:moves}
+\end{figure}
+
+\subsection{Windowed delta evaluation}
+Calculating $f$ from scratch takes about 1.5~ms, so we only compute the change $\Delta f$. Demand is updated in $O(1)$ using a coverage table, working days use a simple counter, and the rest of $g_n$ uses a function $\ell_n(X_n,a,b)$ that only checks what can change when days $a..b$ are modified: the streaks crossing $[a-1,b+1]$, the weekends and patterns touching $a..b$, and their requests. Then $\Delta g_n=\ell_n(X'_n,a,b)-\ell_n(X_n,a,b)$, which is exact because everything outside the window stays the same. Each move takes only 5--7~$\mu$s. This windowed evaluation, designed by the team, doubled the number of moves per second compared to evaluating the full row (experiment E1), and we verified its accuracy against full evaluation after hundreds of thousands of moves. For example, on instance 06, removing shift D on day 2 from nurse 9 increases demand and working-streak penalties (+2), but extends a resting streak and removes a night-day pattern ($-2$): $\Delta f=0$, a plateau move that is always accepted.
+
+\subsection{Simulated annealing}
+Moves with $\Delta f\le0$ are always accepted, while worse moves are accepted with probability $e^{-\Delta f/T}$ (Metropolis rule \cite{b18,b15}). Accepting $\Delta f=0$ helps the search move across flat plateaus. The initial temperature is calibrated for each instance: using the average $\bar\Delta$ of 300 worsening moves, $T_0=-\bar\Delta/\ln a_0$, so an average worse move is accepted with probability $a_0$ at the start \cite{b14}. Because the tournament limits time rather than iterations, geometric cooling depends on elapsed time:
+\begin{equation}
+T(t)=T_0\,t_f^{\,t/t_{\max}},
+\end{equation}
+updated every 256 moves, so cooling finishes right at the time limit on any machine. The final parameters, selected through experiments, are $a_0=0.05$, $t_f=0.001$, move probabilities 0.70/0.15/0.15, and blocks up to 7 days. This gives a cold annealing process, close to hill climbing, that can still escape local optima (Algorithm~\ref{alg:sa}).
+
+\begin{algorithm}[t]
+\caption{Simulated annealing (\texttt{Metaheuristic.run})}\label{alg:sa}
+\footnotesize
+\begin{algorithmic}[1]
+\REQUIRE instance, time limit $L$, seed $\sigma$
+\STATE read instance; $t_{\max}\leftarrow L-1$ s \COMMENT{safety margin}
+\STATE $X\leftarrow$ GreedyRoster($\sigma$); build $cov$, $g_n$, counters
+\STATE $X^*\leftarrow X$; $T_0\leftarrow-\bar\Delta/\ln a_0$ from 300 worsening moves
+\REPEAT
+\STATE every 256 moves: $T\leftarrow T_0\,t_f^{\,t/t_{\max}}$
+\STATE draw \textsc{Change}/\textsc{Swap}/\textsc{Block} with prob.\ 0.70/0.15/0.15
+\IF{all shifts stay covered and skills are respected}
+\STATE $\Delta\leftarrow$ windowed delta
+\IF{$\Delta\le0$ or $U(0,1)<e^{-\Delta/T}$}
+\STATE apply move; update $cov$, $g_n$, counters
+\IF{$f(X)<f(X^*)$} \STATE $X^*\leftarrow X$ \ENDIF
+\ENDIF
+\ENDIF
+\UNTIL{$t\ge t_{\max}$}
+\RETURN $X^*$ \COMMENT{also available at any time}
+\end{algorithmic}
+\end{algorithm}
+
+\textbf{Implementation.} Following the template rules, \texttt{read\_problem\_instance} only reads the JSON file (the tables for windowed evaluation are built inside \texttt{run}); the constructor only saves parameters, with the best values as defaults; and \texttt{get\_best\_solution} returns the best schedule at any moment in the required format. The code uses only the Python standard library and a single thread, stops one second before the deadline, and passes the official \texttt{tester.py} on all instances.
+
+\section{Experiments}\label{sec:exp}
+\subsection{MILP}
+\textbf{Objective and protocol.} We compare the free MILP solvers available in OR-Tools (CBC, SCIP, and HiGHS) on the seven training instances using one thread, default solver parameters (without further solver-specific hyperparameter tuning), and a 120~s time limit including reading, model construction, and the $\min(30, 0.25L)$ safety margin (Section~\ref{sec:milp}-F). Each configuration is run once per instance, recording the best objective value, status, and total wall-clock runtime; note that when a solver stops due to the time limit (\texttt{FEASIBLE}), the final objective can vary slightly depending on machine load.
+
+\textbf{Results.} Table~\ref{tab:milp} summarizes the CBC and SCIP results. CBC proves the optimal solution on all five medium instances (01--05) in 8.1--23.6~s, providing the reference optima (162, 185, 198, 232, and 213) for the metaheuristic. In contrast, SCIP only proves optimality on instances 02 and 03, and hits the time limit on the other five. Across all seven instances, CBC achieves a much lower average objective (181.3 vs.\ 269.0) and a shorter average runtime (38.5~s vs.\ 81.1~s), while finishing safely below 120~s on every instance (96.4~s on 06 and 99.0~s on 07). In a paired comparison of objective values, CBC obtains 5 wins, 2 ties, and 0 losses against SCIP (exact two-sided Wilcoxon signed-rank test: $p = 0.0625$, the minimum possible $p$-value for $n=5$ non-zero pairs). On the two larger instances (06 and 07, $\sim$23,000 variables), neither CBC nor SCIP proves optimality within 120~s, although CBC reduces the penalty to less than one third of SCIP's values (132 vs.\ 422 on 06; 147 vs.\ 458 on 07). We also tested HiGHS (v1.12.0) on instances 06 and 07, where it failed to find any feasible integer solution within the time limit (\texttt{NO\_SOLUTION} after 94.7~s and 95.1~s). Based on these results, we select CBC as the default solver.
+
+\begin{table}[t]
+\caption{MILP results (120 s, one thread, $\min(30,0.25L)$ safety margin). Best known for 06--07 comes from the metaheuristic.}\label{tab:milp}
+\centering\footnotesize
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Inst. & CBC obj. & CBC time (s) & SCIP obj. & SCIP time (s) & Best known \\ \midrule
+01 & \textbf{162}$^*$ & 23.6 & 168 & 109.7 & 162$^*$ \\
+02 & \textbf{185}$^*$ & 22.1 & \textbf{185}$^*$ & 47.1 & 185$^*$ \\
+03 & \textbf{198}$^*$ & 8.1 & \textbf{198}$^*$ & 9.1 & 198$^*$ \\
+04 & \textbf{232}$^*$ & 9.6 & 236 & 109.8 & 232$^*$ \\
+05 & \textbf{213}$^*$ & 10.8 & 216 & 109.8 & 213$^*$ \\
+06 & \textbf{132} & 96.4 & 422 & 90.8 & 17 \\
+07 & \textbf{147} & 99.0 & 458 & 90.9 & 57 \\ \midrule
+Mean & \textbf{181.3} & \textbf{38.5} & 269.0 & 81.1 & -- \\ \bottomrule
+\multicolumn{6}{@{}l}{\scriptsize $^*$ Optimum proven by the MILP.}
+\end{tabular}
 \end{table}
+
+\subsection{Metaheuristic: objectives and protocol}
+Our experiments answer three questions: (i) which metaheuristic framework works best for this problem; (ii) which parameters give the best performance; and (iii) whether extra components improve the results. All experiment code is in \texttt{experiments\_metaheuristic.py}, which can re-run each phase or analyze the saved data.
+\begin{itemize}
+\item \emph{Tournament conditions:} one thread and 120~s per run (30~s in initial phases 1--2), including file reading. Every returned cost is checked from scratch (no infeasible schedules occurred).
+\item \emph{Paired design:} run $i$ of each configuration uses seed $i$, so they start from the exact same initial schedule. We use 5 seeds per instance in initial tests, 10 at 120~s, and 30 for confirmation runs.
+\item \emph{Statistics} \cite{b8}: we use the Friedman test with mean ranks to compare multiple methods, and the paired two-sided Wilcoxon test to compare two configurations, since costs are integers with many ties. When testing several variants against one reference, $p$-values are adjusted with Holm's method \cite{b12}.
+\item \emph{Avoiding overfitting:} we tune on instances 01, 04, and 06, and validate on 02, 03, 05, and 07 \cite{b10}. Every improvement is confirmed using new seeds.
+\end{itemize}
+
+\subsection{Phase 1: choice of the framework}
+We compared six methods using the same representation and evaluation: the two course baselines (random search and a genetic algorithm with binary tournament, per-nurse uniform crossover, mutation, and coverage repair), hill climbing (accepts $\Delta\le0$), tabu search over a sampled neighborhood \cite{b9}, LAHC \cite{b6}, and a basic SA ($a_0=0.5$, $t_f=0.05$). Parameters for GA, tabu, and LAHC were chosen in a pilot test (population 100; sample 100 and tenure 15; history 20). The course baselines finish 3 to 40 times worse (Table~\ref{tab:p1}): crossover mixes rows that do not match well, repair breaks streaks, and every new child needs a full evaluation (about 11 generations per second vs.\ $\sim$150\,000 local moves). Among local search methods, accepting fewer worse moves gives better results: hill climbing finishes first thanks to plateaus, while untuned SA is fourth because it stays too hot for too long. We still chose SA because hill climbing is simply SA with $T=0$: a cold SA can match hill climbing while keeping the ability to escape local optima on unseen instances.
+
+\begin{table}[t]
+\caption{Phase 1 -- six methods (30 s, 5 paired seeds per instance): mean cost and mean rank (1 = best). Friedman test: $p=2.5\cdot10^{-31}$.}\label{tab:p1}
+\centering\scriptsize\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+Method & 01 & 02 & 03 & 04 & 05 & 06 & 07 & Rank \\ \midrule
+Random search & 625.8 & 665.6 & 616.8 & 729.0 & 703.8 & 969.4 & 972.8 & 5.37 \\
+Genetic algorithm & 649.8 & 692.6 & 641.2 & 745.2 & 704.4 & 747.8 & 776.4 & 5.63 \\
+Hill climbing & 162.0 & 185.0 & 198.0 & 232.0 & 213.0 & 29.2 & 60.0 & 1.20 \\
+Tabu search & 164.8 & 187.4 & 200.4 & 233.6 & 214.6 & 38.2 & 65.4 & 2.47 \\
+LAHC & 164.0 & 186.0 & 212.4 & 239.4 & 218.4 & 28.4 & 60.4 & 2.63 \\
+SA (untuned) & 173.4 & 200.2 & 208.0 & 241.4 & 220.4 & 40.8 & 69.4 & 3.70 \\ \bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Phase 2: tuning of the SA}
+We changed one parameter at a time on the tuning instances (Table~\ref{tab:p2}). Temperature has the biggest impact: hot settings finish 5--6 times worse, while cold settings ($a_0=0.05$, $t_f=0.001$) reach the optimal values on 01 and 04. Using only \textsc{Change} is the worst move mix, and 70/15/15 is the best. Combining the best settings improves over the default configuration on all four validation instances (e.g.\ 07 drops from 70.2 to 61.2). At 120~s with 10 seeds, the tuned SA reaches the proven optimum on 01--05 in every run and ties with hill climbing on 06 (24.8 vs.\ 24.4, $p=0.63$) and 07 (58.0 vs.\ 58.0).
+
+\begin{table}[t]
+\caption{Phase 2 -- SA tuning (30 s, 5 seeds). Top: tuning instances, one parameter at a time. Bottom: validation instances, never used to choose.}\label{tab:p2}
+\centering\scriptsize\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Configuration (tuning) & 01 & 04 & 06 \\ \midrule
+default ($a_0=0.5$, $t_f=0.05$, 50/25/25) & 173.8 & 240.4 & 43.2 \\
+$a_0=0.05$ & 162.0 & 232.0 & 29.4 \\
+$a_0=0.2$ & 162.4 & 232.0 & 32.0 \\
+$a_0=0.8$ & 357.2 & 409.4 & 231.2 \\
+$t_f=0.001$ & 162.0 & 232.0 & 29.0 \\
+$t_f=0.01$ & 162.2 & 232.0 & 33.8 \\
+$t_f=0.2$ & 420.0 & 474.6 & 323.6 \\
+moves 70/15/15 & 173.6 & 240.6 & 40.0 \\
+moves 67/33/0 (no \textsc{Block}) & 172.2 & 239.6 & 44.6 \\
+moves 100/0/0 (only \textsc{Change}) & 174.0 & 243.0 & 50.0 \\ \midrule
+Validation & 02 & 03 & 05 / 07 \\ \midrule
+default & 197.8 & 206.0 & 219.6 / 70.2 \\
+tuned & 185.2 & 198.0 & 213.0 / 61.2 \\ \bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table*}[t]
+\caption{Phase 3 -- one change at a time on the final SA (120 s, instances 06 and 07, 10 paired seeds per instance unless stated). $\Delta$: mean paired difference variant $-$ reference (negative = better); W/T/L: wins, ties and losses in paired runs; $p$: two-sided Wilcoxon signed-rank test; $p_{\mathrm{Holm}}$: Holm correction within each batch. $^c$ confirmation with fresh seeds on all instances; $^r$ repetition with 30 fresh seeds on instance 06.}\label{tab:p3}
+\centering\scriptsize
+\begin{tabular}{@{}llccrcccc@{}}
+\toprule
+Exp. & Change (origin of the idea) & Mean 06 & Mean 07 & $\Delta$ & W/T/L & $p$ & $p_{\mathrm{Holm}}$ \\ \midrule
+E1 & window scoring (vs.\ full-row) \cite{b13} & 22.3 & 57.9 & $-1.20$ & 11/8/1 & 0.004 & 0.004 \\
+E1$^c$ & same, fresh seeds, 7 instances & 21.7 & 57.4 & $-0.34$ & 10/60/0 & 0.004 & 0.004 \\
+E2 & random initial roster \cite{b14} & 22.4 & 57.2 & $+0.35$ & 6/9/5 & 0.717 & 1.000 \\
+E3a & $a_0=0.01$ \cite{b10} & 22.4 & 57.6 & $+0.55$ & 5/4/11 & 0.106 & 0.956 \\
+E3b & $a_0=0.2$ & 21.5 & 57.4 & $+0.00$ & 5/9/6 & 0.928 & 1.000 \\
+E3c & $t_f=0.0001$ & 21.8 & 57.3 & $+0.10$ & 5/8/7 & 0.714 & 1.000 \\
+E3d & $t_f=0.01$ & 22.4 & 57.3 & $+0.40$ & 4/8/8 & 0.200 & 1.000 \\
+E4a & \textsc{Block} up to 3 days \cite{b5} & 24.7 & 57.5 & $+1.65$ & 3/5/12 & 0.007 & 0.086 \\
+E4b & \textsc{Block} up to 14 days & 21.2 & 57.7 & $+0.00$ & 6/6/8 & 0.924 & 1.000 \\
+E4b$^r$ & same, 30 fresh seeds (06) & 21.2 & -- & $-0.43$ & 13/8/9 & 0.382 & 0.764 \\
+E5a & RUN move, 10\% \cite{b3} & 21.7 & 57.5 & $+0.15$ & 5/8/7 & 0.571 & 1.000 \\
+E5b & RUN move, 25\% & 20.7 & 57.7 & $-0.25$ & 7/4/9 & 0.410 & 1.000 \\
+E5b$^r$ & same, 30 fresh seeds (06) & 21.9 & -- & $+0.23$ & 12/4/14 & 0.711 & 0.764 \\
+E6a & ILS: perturb after 10 s w/o improvement \cite{b16} & 22.9 & 57.2 & $+0.60$ & 6/5/9 & 0.162 & 1.000 \\
+E6b & ILS: perturb after 3 s w/o improvement & 24.4 & 57.4 & $+1.45$ & 2/8/10 & 0.009 & 0.102 \\
+E7 & 3 runs of 40 s \cite{b17} & 23.8 & 57.4 & $+1.15$ & 3/6/11 & 0.019 & 0.188 \\
+E8a & time limit 60 s \cite{b14} & 25.6 & 57.8 & $+2.15$ & 1/6/13 & 0.002 & 0.006 \\
+E8b & time limit 240 s & 19.5 & 57.3 & $-1.15$ & 10/8/2 & 0.007 & 0.021 \\
+E9a & moves 50/25/25 \cite{b10} & 21.9 & 57.4 & $+0.10$ & 3/13/4 & 0.726 & 0.954 \\
+E9b & moves 85/7.5/7.5 & 21.8 & 57.8 & $+0.25$ & 5/7/8 & 0.477 & 0.954 \\ \bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Phase 3: improving the final SA}
+Since instances 01--05 are always solved to optimality, each experiment tests one single change on instances 06 and 07 with 120~s and paired seeds (Table~\ref{tab:p3}).
+\begin{itemize}
+\item \textbf{E1 -- window evaluation.} On instance 06, the best schedule was still found around 90~s, showing that the search needed more speed. Evaluating only the affected window (Sec.~\ref{sec:meta}-E) doubles the number of moves (from 9.2 to 18.7 million on 06) and improves the cost: 11 wins, 8 ties, and 1 loss ($p=0.004$, Fig.~\ref{fig:conv}). With new seeds across all seven instances, it gets 10 wins, 60 ties, and 0 losses ($p=0.004$).
+\item \textbf{E2--E5.} Using a random start \cite{b14}, different temperatures (by a factor of 4--10) \cite{b10}, or 14-day blocks does not change the results. Limiting blocks to 3 days tends to make results worse (+1.65, $p=0.007$, Holm 0.09), because shifting full weeks is useful \cite{b5}. A new RUN move (assigning the same value for 2--4 consecutive days \cite{b3}) initially gave the lowest mean on 06, but repeating it with 30 seeds removed the difference ($p=0.71$), showing it was a false positive.
+\item \textbf{E6--E7.} Iterated local search \cite{b16} and multi-start (3$\times$40 s) \cite{b17} tend to worsen performance ($p=0.009$ and 0.019; 0.10 and 0.19 after Holm): on instance 06, a single long run works better.
+\item \textbf{E8 -- time limit (diagnostic).} On instance 06, running for 60, 120, and 240 s gives means of 25.6, 21.8, and 19.5 (both differences are significant after Holm). This confirms that speed is the main bottleneck, explaining why E1 is the only change that helped. \textbf{E9:} the move mixes 50/25/25 and 85/7.5/7.5 perform the same as 70/15/15.
+\end{itemize}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.95\textwidth]{imagenes/convergencia.png}
+\caption{Best cost during the run (median and interquartile band of 10 fresh seeds), comparing full-row scoring against the final windowed evaluation: same cooling schedule, twice the moves per second.}\label{fig:conv}
+\end{figure*}
+
+\textbf{Early stop (E10).} When two methods get the same cost, the tournament prefers the faster one. Using our saved traces, we tested stopping after $S$ seconds without improvement: with $S=60$ s, instances 01--05 finish in 90--96 s with no loss in quality, but the mean on 07 increases by 0.2. Because the tournament ranks by cost first, we keep the full time limit.
+
+\subsection{Final results}
+Using 10 new seeds (Table~\ref{tab:final}), our final algorithm reaches the proven optimum on instances 01--05 in every run (in 30--36 s on average). It achieves $21.7\pm2.4$ on 06 (best schedule 17, compared to 23 before Phase 3) and $57.4\pm0.7$ on 07, and is never worse than the full-row version in any paired run.
+
+\begin{table}[!htbp]
+\caption{Submitted algorithm, 120 s, 10 fresh seeds (10--19) never used in the design. Time: seconds to the best roster of the run. $^*$Optimum proven (MILP).}\label{tab:final}
+\centering\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Inst. & Mean $\pm$ sd & Best & Time (s) & Moves ($10^6$) & Best known \\ \midrule
+01 & $162.0\pm0.0$ & 162 & 36 & 19.2 & 162$^*$ \\
+02 & $185.0\pm0.0$ & 185 & 36 & 19.2 & 185$^*$ \\
+03 & $198.0\pm0.0$ & 198 & 32 & 19.1 & 198$^*$ \\
+04 & $232.0\pm0.0$ & 232 & 32 & 19.2 & 232$^*$ \\
+05 & $213.0\pm0.0$ & 213 & 30 & 19.2 & 213$^*$ \\
+06 & $21.7\pm2.4$ & 17 & 77 & 17.5 & 17 \\
+07 & $57.4\pm0.7$ & 57 & 64 & 17.2 & 57 \\ \bottomrule
+\end{tabular}
+\end{table}
+
+\section{Conclusions}\label{sec:conc}
+We solved a 28-day nurse rostering problem using both a MILP model and a simulated annealing metaheuristic. The MILP enforces the hard rules (coverage and one shift per day) exactly and linearizes ten groups of soft constraints with penalty weights that match the official deviation count. Among the tested OR-Tools solvers, CBC clearly outperforms SCIP and HiGHS, proving optimality on instances 01--05 in 8.1--23.6~s (verified by an independent checker on instance 01 with $Z=162$). However, on the larger instances 06 and 07, the MILP remains far from the metaheuristic within 120~s (132 and 147 vs.\ 17 and 57). The SA algorithm always maintains feasible schedules and uses an exact windowed delta evaluation: it reaches the proven optimum on 01--05 in every run and gets consistent results on 06 and 07. The search space has many plateaus, the parameters are robust, and speed is the main limit on instance 06, which is why doubling the moves per second was the only change that clearly improved results.
+
+\textbf{Future work.} For the MILP, we could explore a tighter formulation or tune solver parameters (such as presolve and cutting planes) to improve performance on the larger instances 06 and 07. For the metaheuristic, an even faster evaluation and a tighter lower bound for instance 06 would be useful. A hybrid approach that uses the MILP to improve the final SA schedule is also possible, since the template allows combining both techniques.
+
+\begin{thebibliography}{99}
+\bibitem{b1} U. Aickelin and K. A. Dowsland, ``An indirect genetic algorithm for a nurse-scheduling problem,'' \emph{Computers \& Operations Research}, vol. 31, no. 5, pp. 761--778, 2004.
+\bibitem{b2} B. Bilgin, P. De Causmaecker, B. Rossie, and G. Vanden Berghe, ``Local search neighbourhoods for dealing with a novel nurse rostering model,'' \emph{Annals of Operations Research}, vol. 194, no. 1, pp. 33--57, 2012.
+\bibitem{b3} P. Brucker, E. K. Burke, T. Curtois, R. Qu, and G. Vanden Berghe, ``A shift sequence based approach for nurse scheduling and a new benchmark dataset,'' \emph{Journal of Heuristics}, vol. 16, no. 4, pp. 559--573, 2010.
+\bibitem{b4} E. K. Burke, P. De Causmaecker, G. Vanden Berghe, and H. Van Landeghem, ``The state of the art of nurse rostering,'' \emph{Journal of Scheduling}, vol. 7, no. 6, pp. 441--499, 2004.
+\bibitem{b5} E. K. Burke, T. Curtois, G. Post, R. Qu, and B. Veltman, ``A hybrid heuristic ordering and variable neighbourhood search for the nurse rostering problem,'' \emph{European Journal of Operational Research}, vol. 188, no. 2, pp. 330--341, 2008.
+\bibitem{b6} E. K. Burke and Y. Bykov, ``The late acceptance hill-climbing heuristic,'' \emph{European Journal of Operational Research}, vol. 258, no. 1, pp. 70--78, 2017.
+\bibitem{b7} S. Ceschia, R. Guido, and A. Schaerf, ``Solving the static INRC-II nurse rostering problem by simulated annealing based on large neighborhoods,'' \emph{Annals of Operations Research}, vol. 288, no. 1, pp. 95--113, 2020.
+\bibitem{b8} J. Derrac, S. Garc\'ia, D. Molina, and F. Herrera, ``A practical tutorial on the use of nonparametric statistical tests as a methodology for comparing evolutionary and swarm intelligence algorithms,'' \emph{Swarm and Evolutionary Computation}, vol. 1, no. 1, pp. 3--18, 2011.
+\bibitem{b9} K. A. Dowsland, ``Nurse scheduling with tabu search and strategic oscillation,'' \emph{European Journal of Operational Research}, vol. 106, no. 2--3, pp. 393--407, 1998.
+\bibitem{b10} A. E. Eiben and S. K. Smit, ``Parameter tuning for configuring and analyzing evolutionary algorithms,'' \emph{Swarm and Evolutionary Computation}, vol. 1, no. 1, pp. 19--31, 2011.
+\bibitem{b11} T. A. Feo and M. G. C. Resende, ``Greedy randomized adaptive search procedures,'' \emph{Journal of Global Optimization}, vol. 6, no. 2, pp. 109--133, 1995.
+\bibitem{b12} S. Holm, ``A simple sequentially rejective multiple test procedure,'' \emph{Scandinavian Journal of Statistics}, vol. 6, no. 2, pp. 65--70, 1979.
+\bibitem{b13} H. H. Hoos and T. St\"utzle, \emph{Stochastic Local Search: Foundations and Applications}. San Francisco, CA, USA: Morgan Kaufmann, 2004.
+\bibitem{b14} D. S. Johnson, C. R. Aragon, L. A. McGeoch, and C. Schevon, ``Optimization by simulated annealing: an experimental evaluation; part I, graph partitioning,'' \emph{Operations Research}, vol. 37, no. 6, pp. 865--892, 1989.
+\bibitem{b15} S. Kirkpatrick, C. D. Gelatt, and M. P. Vecchi, ``Optimization by simulated annealing,'' \emph{Science}, vol. 220, no. 4598, pp. 671--680, 1983.
+\bibitem{b16} H. R. Louren\c{c}o, O. C. Martin, and T. St\"utzle, ``Iterated local search,'' in \emph{Handbook of Metaheuristics}, F. Glover and G. Kochenberger, Eds. Boston, MA, USA: Springer, 2003, pp. 320--353.
+\bibitem{b17} R. Mart\'i, M. G. C. Resende, and C. C. Ribeiro, ``Multi-start methods for combinatorial optimization,'' \emph{European Journal of Operational Research}, vol. 226, no. 1, pp. 1--8, 2013.
+\bibitem{b18} N. Metropolis, A. W. Rosenbluth, M. N. Rosenbluth, A. H. Teller, and E. Teller, ``Equation of state calculations by fast computing machines,'' \emph{The Journal of Chemical Physics}, vol. 21, no. 6, pp. 1087--1092, 1953.
+\end{thebibliography}
 
 \end{document}

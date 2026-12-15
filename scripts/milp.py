@@ -45,8 +45,8 @@ class MILP:
         and the main search procedure.
         TODO: You should implement from the pass statement.
         """
-        self.read_problem_instance(self.problem_path)
         t1 = time.time()
+        self.read_problem_instance(self.problem_path)
         solver = pywraplp.Solver.CreateSolver(self.solver_type)
         if solver is None:  # respaldo si el solver no está disponible
             solver = pywraplp.Solver.CreateSolver('CBC')
@@ -64,11 +64,8 @@ class MILP:
         self._add_soft_constraints(solver, vars_dict, weekends, patterns)
         self._set_objective(solver, vars_dict)
 
-        print(f"Variables: {solver.NumVariables()}")
-        print(f"Restricciones: {solver.NumConstraints()}")
-
         t2 = time.time()
-        safety_margin = min(10.0, self.time_deadline * 0.1)
+        safety_margin = min(30.0, self.time_deadline * 0.25)
         remaining_ms = int(max(1.0, self.time_deadline - (t2 - t1) - safety_margin) * 1000)
         solver.SetTimeLimit(remaining_ms)
 
