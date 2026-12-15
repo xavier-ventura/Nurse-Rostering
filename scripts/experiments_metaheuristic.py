@@ -41,15 +41,25 @@ from multiprocessing import Pool
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from metaheuristic import (OFF, Metaheuristic, Problem, Roster, evaluate, greedy_roster,  # noqa: E402
-                           local_cost, nurse_cost)
+from metaheuristic import Metaheuristic  # noqa: E402
+OFF = Metaheuristic.OFF
+Problem = Metaheuristic._Problem
+Roster = Metaheuristic._Roster
+evaluate = Metaheuristic._evaluate
+greedy_roster = Metaheuristic._greedy_roster
+local_cost = Metaheuristic._local_cost
+nurse_cost = Metaheuristic._nurse_cost
+
 
 INSTANCIAS = ["01", "02", "03", "04", "05", "06", "07"]
 DIFICILES = ["06", "07"]
 BEST_KNOWN = {"01": 162, "02": 185, "03": 198, "04": 232, "05": 213, "06": 17, "07": 57}
-DIR_INST = next(p for p in [os.path.join(HERE, "instances"), os.path.join(os.path.dirname(HERE), "instances")]
-                if os.path.isdir(p))
-
+DIR_INST = next(p for p in [
+    os.path.join(HERE, "data", "instances"),
+    os.path.join(os.path.dirname(HERE), "data", "instances"),
+    os.path.join(HERE, "instances"),
+    os.path.join(os.path.dirname(HERE), "instances"),
+] if os.path.isdir(p))
 
 # =====================================================================================================
 # 1. Building blocks that the final algorithm does not need
