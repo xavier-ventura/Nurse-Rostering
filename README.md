@@ -10,12 +10,12 @@ Nurse rostering is an NP-hard combinatorial optimization problem that involves c
 
 ## Problem Description
 
-Problem instances are provided in JSON format, defining the planning horizon (`number_of_days`), required `skills`, daily `shifts` with fluctuating demand, and `nurses` with specific contracts and preferences.
+Problem instances are provided in JSON format under `data/instances/`, defining the planning horizon (`number_of_days`), required `skills`, daily `shifts` with fluctuating demand, and `nurses` with specific contracts and preferences.
 
 ### Hard Constraints (Feasibility)
 A schedule is considered feasible if:
-* At least one nurse with the required skill is assigned to every shift each day.
-* No nurse is assigned to more than one shift on the same day.
+- At least one nurse with the required skill is assigned to every shift each day.
+- No nurse is assigned to more than one shift on the same day.
 
 ### Soft Constraints (Objective Function)
 The objective is to minimize the total number of deviations from the ideal schedule across the following criteria (each unit of deviation costs 1):
