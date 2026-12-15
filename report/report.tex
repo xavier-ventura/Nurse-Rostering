@@ -8,8 +8,8 @@
 \usepackage{algorithm}
 \usepackage{algorithmic}
 \usepackage{cite}
-% Remove this macro once Team contribution is filled in
-\newcommand{\tbd}[1]{\textcolor{red}{[#1]}}
+\usepackage{float}                 % allows [H]: table placed right where written
+\usepackage[section]{placeins}     % no float crosses the end of its section
 \newcommand{\OFF}{\mathrm{OFF}}
 
 \begin{document}
@@ -23,7 +23,7 @@ Universitat Polit\`ecnica de Val\`encia}}
 \maketitle
 
 \begin{abstract}
-This paper solves the hospital nurse rostering problem: assigning each nurse a shift or a day off for 28 days so that every shift has at least one qualified nurse and the total deviation from demand, contracts, and personal preferences is as low as possible. We present two approaches: (i) a Mixed Integer Linear Programming (MILP) model built with OR-Tools, where hard constraints guarantee coverage and one shift per day, and soft constraints use penalty variables weighted to match the official deviation count; and (ii) a simulated annealing (SA) metaheuristic that always works on feasible schedules, using CHANGE, SWAP, and BLOCK moves with fast windowed delta evaluation and a time-based geometric cooling schedule. In the MILP benchmark, CBC clearly outperforms SCIP and HiGHS, proving optimality on instances 01--05 in 8.1--23.6~s (serving as reference optima), although it remains far from the best known solutions on the larger instances 06 and 07 (132 and 147 vs.\ 17 and 57). In paired tests against the two course baselines, hill climbing, tabu search, and late acceptance hill climbing, SA gives the best results. After tuning and adding windowed evaluation, it reaches the optimal solution on instances 01--05 in every run and gets 21.7 and 57.4 on instances 06 and 07 (120~s, ten new seeds). We confirm these results using Friedman and Wilcoxon tests with Holm correction.
+This paper solves the hospital nurse rostering problem: assigning each nurse a shift or a day off for 28 days so that every shift has at least one qualified nurse and the total deviation from demand, contracts, and personal preferences is as low as possible. We present two approaches: (i) a Mixed Integer Linear Programming (MILP) model built with OR-Tools, where hard constraints guarantee coverage and one shift per day, and soft constraints use penalty variables weighted to match the official deviation count; and (ii) a simulated annealing (SA) metaheuristic that always works on feasible schedules, using CHANGE, SWAP, and BLOCK moves with fast windowed delta evaluation and a time-based geometric cooling schedule. In the MILP benchmark, CBC outperforms SCIP and matches HiGHS' optima on instances 01--05 more quickly (5.8--16.7~s, serving as reference optima), while HiGHS finds no feasible solution on 06--07; however, CBC remains far from the best known solutions on the larger instances 06 and 07 (132 and 147 vs.\ 17 and 57). In paired tests against the two course baselines, hill climbing, tabu search, and late acceptance hill climbing, SA gives the best results. After tuning and adding windowed evaluation, it reaches the optimal solution on instances 01--05 in every run and gets 21.7 and 57.4 on instances 06 and 07 (120~s, ten new seeds). We confirm these results using Friedman and Wilcoxon tests with Holm correction.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -38,11 +38,13 @@ In this project, we plan $D=28$ days for a group of nurses with different skills
 We solve the problem using two methods: an exact MILP model with the free solvers in OR-Tools, and a simulated annealing (SA) metaheuristic. The rest of the paper is organized as follows. Section~\ref{sec:ai} explains how we used generative AI. Section~\ref{sec:milp} describes the MILP model, Section~\ref{sec:meta} presents the metaheuristic, Section~\ref{sec:exp} shows the experiments, and Section~\ref{sec:conc} gives our conclusions.
 
 \section{Use of Generative Artificial Intelligence}\label{sec:ai}
-\textbf{Metaheuristic.} We used an AI coding assistant (Claude, Anthropic, via Claude Code) to write code, run experiments, and draft explanations based on the team's design questions. Independent checks (recalculating costs from scratch, comparing delta evaluation with full evaluation, using the official tester, and testing with new seeds) caught several AI mistakes: SA was not initially better than hill climbing, so we changed our focus; the idea that the greedy start is always better turned out to be false on instances 06--07; the improvement from the RUN move disappeared when we repeated the test; and some precomputations were placed inside \texttt{read\_problem\_instance}, which is not allowed by the template, so we moved them.
+\textbf{Metaheuristic.} We used an AI coding assistant (Claude, Anthropic, via Claude Code) to implement code, run the experimental campaign, and draft explanations following the team's design questions. Independent checks (recalculating costs from scratch, comparing delta evaluation against full evaluation, using the official tester, and testing with fresh seeds) caught AI errors: the expected superiority of SA over hill climbing was not confirmed and the study was reoriented; the claim that the greedy start is always better turned out to be false on instances 06--07; the improvement from the RUN move disappeared when repeated; and precomputations placed in \texttt{read\_problem\_instance} were moved to \texttt{run}.
 
-\textbf{MILP and report.} We used Claude (chat interface) to move the notebook model into the \texttt{milp.py} class, review the code, write a test script, and help draft the slides and this report. The team found and fixed three errors: (i) a combined version of \texttt{run()} called helper methods that did not exist and never built \texttt{weekends} or \texttt{patterns}; (ii) the template's time-limit formula ignored the time spent reading data and building the model, which could cause a zero time limit or exceed the 120~s cap, so we added a conservative safety margin; (iii) an earlier written version of the model did not match the code in two constraints (the same-shift weekend constraint was missing the working-day term, and the minimum-streak constraint only detected the start of a streak). We kept the implemented model and verified it with an independent checker that produces the exact same objective value (Section~\ref{sec:milp}-F).
+\textbf{MILP and report.} We used Claude (chat interface) to move the notebook model into the \texttt{milp.py} class, review the code, write test scripts, and help draft the slides and this report. Together with our local verification, three issues were identified and fixed: (i) a combined version of \texttt{run()} called helper methods that did not exist and never built \texttt{weekends} or \texttt{patterns}; (ii) the initial time-limit formula ignored reading and model-building time, which could cause a zero time limit or exceed the 120~s cap, so we added a conservative safety margin; (iii) an earlier written version of the model did not match the code in two constraints (the same-shift weekend constraint was missing the working-day term, and the minimum-streak constraint only detected the start of a streak). We kept the implemented model and verified it with an independent checker that produces the exact same objective value (Section~\ref{sec:milp}-F).
 
-\textbf{Team contribution.} \tbd{Describe, in the team's own words, which MILP and metaheuristic ideas are yours (e.g.\ penalty weights, boundary handling of streaks, the windowed evaluation), which alternatives you rejected and why, and where the full prompt logs are stored.}
+\textbf{Team contribution.} For the MILP model, the team designed and implemented the hard constraints and several soft constraints directly, building most of the initial code from the course notebooks and prototyping each constraint one by one in a Jupyter notebook before refactoring into \texttt{milp.py}. Generative AI helped define auxiliary variables, formulate the remaining soft constraints (such as demand and total-assignment deviations), and introduce the sliding-window formulation for consecutive working and free days.
+
+For the metaheuristic, the team defined the research questions and their order (framework, tuning, components) and decided which alternatives to compare. Some baselines were included knowing that their original design did not fit this problem well: the genetic algorithm requires a repair operator because crossover breaks coverage and streaks, and tabu search had to sample the neighborhood because the full one has around $10^5$ moves; we still kept them as references to justify our choice with data. We also reviewed all discarded ideas (RUN move, ILS, multi-start, random start, and 3-day blocks), which remain reproducible in \texttt{experiments\_metaheuristic.py}. Finally, we decided to keep SA even though hill climbing won at 30~s, and not to stop early (E10). Every change was verified with the official tester and by recalculating the cost from scratch. Two main challenges shaped the work: testing many ideas produces false positives (the RUN move initially seemed better, but the difference vanished with 30 seeds, motivating Holm's correction and fresh-seed confirmations), and parameters depend on speed (after doubling moves per second in E1, we re-checked temperature in E3 because the previous tuning might no longer be optimal). The full prompt logs are stored in the project repository (\texttt{ai\_logs/}).
 
 \section{MILP Model}\label{sec:milp}
 \subsection{Sets and parameters}
@@ -165,10 +167,10 @@ With these weights, $Z$ matches the official deviation count from the project sp
 \subsection{Implementation, size and verification}
 The model is built inside \texttt{run()} using \texttt{pywraplp}, with helper methods \texttt{\_create\_variables}, \texttt{\_add\_hard\_constraints}, \texttt{\_add\_soft\_constraints}, and \texttt{\_set\_objective}. The solver uses a single thread, and its time limit is the total deadline $L$ minus the time already used for reading and model construction and a conservative safety margin of $\min(30,0.25L)$ seconds (with a minimum of 1 second). This margin ensures that CBC finishes closing its current node and extracting the solution safely below the 120~s tournament cap. The default solver is CBC. For instance 01 (28 days, 5 shifts, 49 nurses), the model has 13,614 variables and 9,574 constraints (\texttt{solver.NumVariables()}, \texttt{solver.NumConstraints()}), while the larger instances 06--07 reach roughly 23,000 variables and 19,000 constraints.
 
-To verify the model, we wrote an independent checker that recalculates the deviation directly from the problem rules. On instance 01, CBC finds the optimum $Z=162$ in 23.6~s, and the checker gives the exact same value: demand 135, assignments 21, weekends 1, requests 5, and zero for streaks and patterns. This instance is limited by demand: total demand is 740 nurse-shifts, while the maximum capacity is $\sum_{i\in I}\mathrm{MaxAss}_i=590$. Therefore, at least 150 units of deviation are unavoidable, and the solver balances understaffing against exceeding $\mathrm{MaxAss}_i$.
+To verify the model, we wrote an independent checker that recalculates the deviation directly from the problem rules. On instance 01, CBC finds the optimum $Z=162$ in 16.7~s, and the checker gives the exact same value: demand 135, assignments 21, weekends 1, requests 5, and zero for streaks and patterns. This instance is limited by demand: total demand is 740 nurse-shifts, while the maximum capacity is $\sum_{i\in I}\mathrm{MaxAss}_i=590$. Therefore, at least 150 units of deviation are unavoidable, and the solver balances understaffing against exceeding $\mathrm{MaxAss}_i$.
 
 \section{Metaheuristic Design}\label{sec:meta}
-Our metaheuristic is a simulated annealing (SA) algorithm \cite{b15} that always works on feasible schedules. It starts from a randomized greedy roster, applies three local moves scored with an exact windowed delta evaluation, and accepts worse solutions with a probability that decreases over time. For compactness in this section, we denote the number of nurses by $N=|I|$ (indexed by $n\in I$), the days by $d\in T$ ($D=|T|=28$), and the preferred demand by $r_{d,s}=\mathrm{Demand}_{d,s}$.
+Our metaheuristic is a simulated annealing (SA) algorithm \cite{b15} that always works on feasible schedules. It starts from a randomized greedy roster, applies three local moves scored with an exact windowed delta evaluation, and accepts worse solutions with a probability that decreases over time. For compactness in this section, we denote the number of nurses by $N=|I|$ (indexed by $n\in I$), the days by $d\in T$ ($D=|T|=28$, with day $0$ being Monday), and the preferred demand by $r_{d,s}=\mathrm{Demand}_{d,s}$.
 
 \subsection{Representation and feasibility}
 Let $A_n=\{s\in S:\mathrm{HasSkill}_{n,\mathrm{ReqSkill}_s}=1\}$ be the shifts nurse $n$ is qualified for. A solution is a matrix $X=(x_{n,d})$ where:
@@ -192,7 +194,7 @@ score_n=\frac{w_n}{\mathrm{MaxAss}_n}+\rho_{n,d,s}+2\phi_n+0.3\,u,
 where $w_n$ is the number of days already assigned, $\rho_{n,d,s}=1$ if the nurse requested that day or shift off, $\phi_n=1$ if $w_n\ge \mathrm{MaxAss}_n$, and $u\sim U(0,1)$. First, every shift gets one nurse, starting with the shifts that fewest nurses can do; then shifts are filled up to their demand. The random noise makes the starting schedule of run $i$ depend only on seed $i$, which allows fair paired comparisons.
 
 \subsection{Neighbourhood}
-Three moves are chosen with probabilities 0.70/0.15/0.15 (illustrated in Fig.~\ref{fig:moves}): \textsc{Change}$(n,d,v)$ assigns nurse $n$ a new value $v\in A_n\cup\{\OFF\}$ on day $d$; \textsc{Swap}$(n_1,n_2,d)$ exchanges day $d$ between two nurses without changing daily coverage; and \textsc{Block}$(n_1,n_2,d_1,d_2)$ swaps 2--7 consecutive days between two nurses. Any move that leaves a shift empty or violates skill rules is rejected. \textsc{Change} and \textsc{Swap} are standard moves in the literature \cite{b5,b2}; \textsc{Block} is inspired by larger neighborhoods \cite{b5,b7} and was added because a single \textsc{Change} often breaks a streak and increases the cost, while swapping an entire block is often neutral or better. Using only \textsc{Change}, the cost on instance 06 went up from 43.2 to 50.0 during tuning.
+Three moves are chosen with probabilities 0.70/0.15/0.15 (illustrated in Fig.~\ref{fig:moves}): \textsc{Change}$(n,d,v)$ assigns nurse $n$ a new value $v\in A_n\cup\{\OFF\}$ on day $d$; \textsc{Swap}$(n_1,n_2,d)$ exchanges day $d$ between two nurses without changing daily coverage; and \textsc{Block}$(n_1,n_2,d_1,d_2)$ swaps 2--7 consecutive days between two nurses. Any move that leaves a shift empty or violates skill rules is rejected. \textsc{Change} and \textsc{Swap} are standard moves in the literature \cite{b5,b2}; \textsc{Block} is inspired by larger neighborhoods \cite{b5,b7} and was added because a single \textsc{Change} often breaks a streak and increases the cost, while swapping an entire block is often neutral or better. Without \textsc{Swap} and \textsc{Block}, the cost on instance 06 rose from 43.2 to 50.0 during tuning.
 
 \begin{figure}[t]
 \centering\scriptsize\setlength{\tabcolsep}{4pt}
@@ -243,25 +245,28 @@ updated every 256 moves, so cooling finishes right at the time limit on any mach
 
 \section{Experiments}\label{sec:exp}
 \subsection{MILP}
-\textbf{Objective and protocol.} We compare the free MILP solvers available in OR-Tools (CBC, SCIP, and HiGHS) on the seven training instances using one thread, default solver parameters (without further solver-specific hyperparameter tuning), and a 120~s time limit including reading, model construction, and the $\min(30, 0.25L)$ safety margin (Section~\ref{sec:milp}-F). Each configuration is run once per instance, recording the best objective value, status, and total wall-clock runtime; note that when a solver stops due to the time limit (\texttt{FEASIBLE}), the final objective can vary slightly depending on machine load.
+\textbf{Objective and protocol.} We compare the three free MILP solvers available in OR-Tools---CBC, SCIP, and HiGHS (v1.12.0)---on the seven training instances using one thread, default solver parameters (without further solver-specific tuning), and a 120~s time limit including reading, model construction, and the $\min(30, 0.25L)$ safety margin (Section~\ref{sec:milp}-F). Each configuration is run once per instance, recording the best objective value, status, and total wall-clock runtime; when a solver stops due to the time limit (\texttt{FEASIBLE}), the final objective can vary slightly depending on machine load.
 
-\textbf{Results.} Table~\ref{tab:milp} summarizes the CBC and SCIP results. CBC proves the optimal solution on all five medium instances (01--05) in 8.1--23.6~s, providing the reference optima (162, 185, 198, 232, and 213) for the metaheuristic. In contrast, SCIP only proves optimality on instances 02 and 03, and hits the time limit on the other five. Across all seven instances, CBC achieves a much lower average objective (181.3 vs.\ 269.0) and a shorter average runtime (38.5~s vs.\ 81.1~s), while finishing safely below 120~s on every instance (96.4~s on 06 and 99.0~s on 07). In a paired comparison of objective values, CBC obtains 5 wins, 2 ties, and 0 losses against SCIP (exact two-sided Wilcoxon signed-rank test: $p = 0.0625$, the minimum possible $p$-value for $n=5$ non-zero pairs). On the two larger instances (06 and 07, $\sim$23,000 variables), neither CBC nor SCIP proves optimality within 120~s, although CBC reduces the penalty to less than one third of SCIP's values (132 vs.\ 422 on 06; 147 vs.\ 458 on 07). We also tested HiGHS (v1.12.0) on instances 06 and 07, where it failed to find any feasible integer solution within the time limit (\texttt{NO\_SOLUTION} after 94.7~s and 95.1~s). Based on these results, we select CBC as the default solver.
+\textbf{Results.} Table~\ref{tab:milp} summarizes the benchmark. Every run finishes safely below the 120~s cap (maximum 99.2~s). Note that CBC overruns its internal $\sim$90~s solver limit by up to $\sim$10~s on 06--07, which the 30~s safety margin absorbs. CBC proves optimality on all five medium instances (01--05) in 5.8--16.7~s, providing the reference optima (162, 185, 198, 232, and 213) for the metaheuristic. HiGHS also proves optimality on 01--05 (9.5--24.2~s), though it is slower than CBC on every instance, and fails to find any feasible integer solution on 06 and 07 (\texttt{NO\_SOLUTION}, treated as $\infty$ under tournament rules). SCIP only proves optimality on 02 and 03, hitting the time limit on the other five. Across all seven instances, CBC achieves the best mean objective (181.3 vs.\ 268.3 for SCIP), the shortest mean runtime (34.8~s vs.\ 37.3~s for HiGHS and 69.1~s for SCIP), and the best mean rank (1.50 vs.\ 2.07 for HiGHS and 2.43 for SCIP; tie-corrected Friedman test: $\chi^2 = 5.06$, $p = 0.080$). In paired objective comparisons, CBC obtains 5 wins, 2 ties, and 0 losses against SCIP (exact two-sided Wilcoxon test: $p = 0.0625$, the minimum possible for $n=5$ non-zero pairs) and 2 wins, 5 ties, and 0 losses against HiGHS (winning all five ties by runtime). On 06 and 07 ($\sim$23,000 variables), CBC reduces the penalty to less than one third of SCIP's values (132 vs.\ 422; 147 vs.\ 458). We therefore select CBC as the default solver.
 
 \begin{table}[t]
-\caption{MILP results (120 s, one thread, $\min(30,0.25L)$ safety margin). Best known for 06--07 comes from the metaheuristic.}\label{tab:milp}
-\centering\footnotesize
-\begin{tabular}{@{}lccccc@{}}
+\caption{MILP results across three OR-Tools solvers (120 s, one thread, $\min(30,0.25L)$ safety margin). Best known for 06--07 comes from the metaheuristic. Ranks use the objective only (ties averaged).}\label{tab:milp}
+\centering\scriptsize\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}lccccccc@{}}
 \toprule
-Inst. & CBC obj. & CBC time (s) & SCIP obj. & SCIP time (s) & Best known \\ \midrule
-01 & \textbf{162}$^*$ & 23.6 & 168 & 109.7 & 162$^*$ \\
-02 & \textbf{185}$^*$ & 22.1 & \textbf{185}$^*$ & 47.1 & 185$^*$ \\
-03 & \textbf{198}$^*$ & 8.1 & \textbf{198}$^*$ & 9.1 & 198$^*$ \\
-04 & \textbf{232}$^*$ & 9.6 & 236 & 109.8 & 232$^*$ \\
-05 & \textbf{213}$^*$ & 10.8 & 216 & 109.8 & 213$^*$ \\
-06 & \textbf{132} & 96.4 & 422 & 90.8 & 17 \\
-07 & \textbf{147} & 99.0 & 458 & 90.9 & 57 \\ \midrule
-Mean & \textbf{181.3} & \textbf{38.5} & 269.0 & 81.1 & -- \\ \bottomrule
-\multicolumn{6}{@{}l}{\scriptsize $^*$ Optimum proven by the MILP.}
+ & \multicolumn{2}{c}{CBC} & \multicolumn{2}{c}{SCIP} & \multicolumn{2}{c}{HiGHS} & Best \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}
+Inst. & Obj. & Time (s) & Obj. & Time (s) & Obj. & Time (s) & known \\ \midrule
+01 & \textbf{162}$^*$ & 16.7 & 165 & 90.4 & \textbf{162}$^*$ & 24.2 & 162$^*$ \\
+02 & \textbf{185}$^*$ & 15.2 & \textbf{185}$^*$ & 27.9 & \textbf{185}$^*$ & 16.2 & 185$^*$ \\
+03 & \textbf{198}$^*$ & 5.8 & \textbf{198}$^*$ & 5.2 & \textbf{198}$^*$ & 16.8 & 198$^*$ \\
+04 & \textbf{232}$^*$ & 6.7 & 234 & 90.0 & \textbf{232}$^*$ & 9.5 & 232$^*$ \\
+05 & \textbf{213}$^*$ & 6.2 & 216 & 90.0 & \textbf{213}$^*$ & 9.8 & 213$^*$ \\
+06 & \textbf{132} & 99.2 & 422 & 90.1 & -- & 92.3 & 17 \\
+07 & \textbf{147} & 94.1 & 458 & 89.9 & -- & 92.2 & 57 \\ \midrule
+Mean & \textbf{181.3} & \textbf{34.8} & 268.3 & 69.1 & -- & 37.3 & -- \\
+Rank & \multicolumn{2}{c}{\textbf{1.50}} & \multicolumn{2}{c}{2.43} & \multicolumn{2}{c}{2.07} & -- \\ \bottomrule
+\multicolumn{8}{@{}l}{\scriptsize $^*$Optimum proven. ``--'' denotes \texttt{NO\_SOLUTION} ($\infty$ in ranking).}
 \end{tabular}
 \end{table}
 
@@ -277,7 +282,7 @@ Our experiments answer three questions: (i) which metaheuristic framework works 
 \subsection{Phase 1: choice of the framework}
 We compared six methods using the same representation and evaluation: the two course baselines (random search and a genetic algorithm with binary tournament, per-nurse uniform crossover, mutation, and coverage repair), hill climbing (accepts $\Delta\le0$), tabu search over a sampled neighborhood \cite{b9}, LAHC \cite{b6}, and a basic SA ($a_0=0.5$, $t_f=0.05$). Parameters for GA, tabu, and LAHC were chosen in a pilot test (population 100; sample 100 and tenure 15; history 20). The course baselines finish 3 to 40 times worse (Table~\ref{tab:p1}): crossover mixes rows that do not match well, repair breaks streaks, and every new child needs a full evaluation (about 11 generations per second vs.\ $\sim$150\,000 local moves). Among local search methods, accepting fewer worse moves gives better results: hill climbing finishes first thanks to plateaus, while untuned SA is fourth because it stays too hot for too long. We still chose SA because hill climbing is simply SA with $T=0$: a cold SA can match hill climbing while keeping the ability to escape local optima on unseen instances.
 
-\begin{table}[t]
+\begin{table}[H]
 \caption{Phase 1 -- six methods (30 s, 5 paired seeds per instance): mean cost and mean rank (1 = best). Friedman test: $p=2.5\cdot10^{-31}$.}\label{tab:p1}
 \centering\scriptsize\setlength{\tabcolsep}{3pt}
 \begin{tabular}{@{}lrrrrrrrr@{}}
@@ -295,7 +300,7 @@ SA (untuned) & 173.4 & 200.2 & 208.0 & 241.4 & 220.4 & 40.8 & 69.4 & 3.70 \\ \bo
 \subsection{Phase 2: tuning of the SA}
 We changed one parameter at a time on the tuning instances (Table~\ref{tab:p2}). Temperature has the biggest impact: hot settings finish 5--6 times worse, while cold settings ($a_0=0.05$, $t_f=0.001$) reach the optimal values on 01 and 04. Using only \textsc{Change} is the worst move mix, and 70/15/15 is the best. Combining the best settings improves over the default configuration on all four validation instances (e.g.\ 07 drops from 70.2 to 61.2). At 120~s with 10 seeds, the tuned SA reaches the proven optimum on 01--05 in every run and ties with hill climbing on 06 (24.8 vs.\ 24.4, $p=0.63$) and 07 (58.0 vs.\ 58.0).
 
-\begin{table}[t]
+\begin{table}[H]
 \caption{Phase 2 -- SA tuning (30 s, 5 seeds). Top: tuning instances, one parameter at a time. Bottom: validation instances, never used to choose.}\label{tab:p2}
 \centering\scriptsize\setlength{\tabcolsep}{3pt}
 \begin{tabular}{@{}lrrr@{}}
@@ -317,7 +322,10 @@ tuned & 185.2 & 198.0 & 213.0 / 61.2 \\ \bottomrule
 \end{tabular}
 \end{table}
 
-\begin{table*}[t]
+\subsection{Phase 3: improving the final SA}
+Since instances 01--05 are always solved to optimality, each experiment tests one single change on instances 06 and 07 with 120~s and paired seeds (Table~\ref{tab:p3}).
+
+\begin{table*}[!t]
 \caption{Phase 3 -- one change at a time on the final SA (120 s, instances 06 and 07, 10 paired seeds per instance unless stated). $\Delta$: mean paired difference variant $-$ reference (negative = better); W/T/L: wins, ties and losses in paired runs; $p$: two-sided Wilcoxon signed-rank test; $p_{\mathrm{Holm}}$: Holm correction within each batch. $^c$ confirmation with fresh seeds on all instances; $^r$ repetition with 30 fresh seeds on instance 06.}\label{tab:p3}
 \centering\scriptsize
 \begin{tabular}{@{}llccrcccc@{}}
@@ -346,8 +354,6 @@ E9b & moves 85/7.5/7.5 & 21.8 & 57.8 & $+0.25$ & 5/7/8 & 0.477 & 0.954 \\ \botto
 \end{tabular}
 \end{table*}
 
-\subsection{Phase 3: improving the final SA}
-Since instances 01--05 are always solved to optimality, each experiment tests one single change on instances 06 and 07 with 120~s and paired seeds (Table~\ref{tab:p3}).
 \begin{itemize}
 \item \textbf{E1 -- window evaluation.} On instance 06, the best schedule was still found around 90~s, showing that the search needed more speed. Evaluating only the affected window (Sec.~\ref{sec:meta}-E) doubles the number of moves (from 9.2 to 18.7 million on 06) and improves the cost: 11 wins, 8 ties, and 1 loss ($p=0.004$, Fig.~\ref{fig:conv}). With new seeds across all seven instances, it gets 10 wins, 60 ties, and 0 losses ($p=0.004$).
 \item \textbf{E2--E5.} Using a random start \cite{b14}, different temperatures (by a factor of 4--10) \cite{b10}, or 14-day blocks does not change the results. Limiting blocks to 3 days tends to make results worse (+1.65, $p=0.007$, Holm 0.09), because shifting full weeks is useful \cite{b5}. A new RUN move (assigning the same value for 2--4 consecutive days \cite{b3}) initially gave the lowest mean on 06, but repeating it with 30 seeds removed the difference ($p=0.71$), showing it was a false positive.
@@ -355,7 +361,7 @@ Since instances 01--05 are always solved to optimality, each experiment tests on
 \item \textbf{E8 -- time limit (diagnostic).} On instance 06, running for 60, 120, and 240 s gives means of 25.6, 21.8, and 19.5 (both differences are significant after Holm). This confirms that speed is the main bottleneck, explaining why E1 is the only change that helped. \textbf{E9:} the move mixes 50/25/25 and 85/7.5/7.5 perform the same as 70/15/15.
 \end{itemize}
 
-\begin{figure*}[t]
+\begin{figure*}[!t]
 \centering
 \includegraphics[width=0.95\textwidth]{imagenes/convergencia.png}
 \caption{Best cost during the run (median and interquartile band of 10 fresh seeds), comparing full-row scoring against the final windowed evaluation: same cooling schedule, twice the moves per second.}\label{fig:conv}
@@ -366,24 +372,24 @@ Since instances 01--05 are always solved to optimality, each experiment tests on
 \subsection{Final results}
 Using 10 new seeds (Table~\ref{tab:final}), our final algorithm reaches the proven optimum on instances 01--05 in every run (in 30--36 s on average). It achieves $21.7\pm2.4$ on 06 (best schedule 17, compared to 23 before Phase 3) and $57.4\pm0.7$ on 07, and is never worse than the full-row version in any paired run.
 
-\begin{table}[!htbp]
-\caption{Submitted algorithm, 120 s, 10 fresh seeds (10--19) never used in the design. Time: seconds to the best roster of the run. $^*$Optimum proven (MILP).}\label{tab:final}
-\centering\footnotesize\setlength{\tabcolsep}{4pt}
-\begin{tabular}{@{}lccccc@{}}
+\begin{table}[!t]
+\caption{Submitted algorithm, 120 s, 10 fresh seeds (10--19) never used in the design. Time: seconds to the best roster of the run; LB: analytical capacity lower bound $\max(0, \sum \mathrm{Demand}_{t,s} - \sum \mathrm{MaxAss}_i)$ (0 on 06, where total capacity exceeds demand). $^*$Optimum proven (MILP).}\label{tab:final}
+\centering\scriptsize\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lcccccc@{}}
 \toprule
-Inst. & Mean $\pm$ sd & Best & Time (s) & Moves ($10^6$) & Best known \\ \midrule
-01 & $162.0\pm0.0$ & 162 & 36 & 19.2 & 162$^*$ \\
-02 & $185.0\pm0.0$ & 185 & 36 & 19.2 & 185$^*$ \\
-03 & $198.0\pm0.0$ & 198 & 32 & 19.1 & 198$^*$ \\
-04 & $232.0\pm0.0$ & 232 & 32 & 19.2 & 232$^*$ \\
-05 & $213.0\pm0.0$ & 213 & 30 & 19.2 & 213$^*$ \\
-06 & $21.7\pm2.4$ & 17 & 77 & 17.5 & 17 \\
-07 & $57.4\pm0.7$ & 57 & 64 & 17.2 & 57 \\ \bottomrule
+Inst. & Mean $\pm$ sd & Best & Time (s) & Moves ($10^6$) & Best known & LB \\ \midrule
+01 & $162.0\pm0.0$ & 162 & 36 & 19.2 & 162$^*$ & 150 \\
+02 & $185.0\pm0.0$ & 185 & 36 & 19.2 & 185$^*$ & 160 \\
+03 & $198.0\pm0.0$ & 198 & 32 & 19.1 & 198$^*$ & 195 \\
+04 & $232.0\pm0.0$ & 232 & 32 & 19.2 & 232$^*$ & 230 \\
+05 & $213.0\pm0.0$ & 213 & 30 & 19.2 & 213$^*$ & 211 \\
+06 & $21.7\pm2.4$ & 17 & 77 & 17.5 & 17 & 0 \\
+07 & $57.4\pm0.7$ & 57 & 64 & 17.2 & 57 & 27 \\ \bottomrule
 \end{tabular}
 \end{table}
 
 \section{Conclusions}\label{sec:conc}
-We solved a 28-day nurse rostering problem using both a MILP model and a simulated annealing metaheuristic. The MILP enforces the hard rules (coverage and one shift per day) exactly and linearizes ten groups of soft constraints with penalty weights that match the official deviation count. Among the tested OR-Tools solvers, CBC clearly outperforms SCIP and HiGHS, proving optimality on instances 01--05 in 8.1--23.6~s (verified by an independent checker on instance 01 with $Z=162$). However, on the larger instances 06 and 07, the MILP remains far from the metaheuristic within 120~s (132 and 147 vs.\ 17 and 57). The SA algorithm always maintains feasible schedules and uses an exact windowed delta evaluation: it reaches the proven optimum on 01--05 in every run and gets consistent results on 06 and 07. The search space has many plateaus, the parameters are robust, and speed is the main limit on instance 06, which is why doubling the moves per second was the only change that clearly improved results.
+We solved a 28-day nurse rostering problem using both a MILP model and a simulated annealing metaheuristic. The MILP enforces the hard rules (coverage and one shift per day) exactly and linearizes ten groups of soft constraints with penalty weights that match the official deviation count. Among the tested OR-Tools solvers, CBC outperforms SCIP and matches HiGHS' optima on instances 01--05 more quickly (5.8--16.7~s, verified by an independent checker on instance 01 with $Z=162$), while HiGHS finds no feasible solution on 06--07. However, on the larger instances 06 and 07, the MILP remains far from the metaheuristic within 120~s (132 and 147 vs.\ 17 and 57). The SA algorithm always maintains feasible schedules and uses an exact windowed delta evaluation: it reaches the proven optimum on 01--05 in every run and gets consistent results on 06 and 07. The search space has many plateaus, the parameters are robust, and speed is the main limit on instance 06, which is why doubling the moves per second was the only change that clearly improved results.
 
 \textbf{Future work.} For the MILP, we could explore a tighter formulation or tune solver parameters (such as presolve and cutting planes) to improve performance on the larger instances 06 and 07. For the metaheuristic, an even faster evaluation and a tighter lower bound for instance 06 would be useful. A hybrid approach that uses the MILP to improve the final SA schedule is also possible, since the template allows combining both techniques.
 
